@@ -21,13 +21,15 @@ SPARKLE_FRAMEWORK := $(BUNDLE)/Contents/Frameworks/Sparkle.framework
 SPARKLE_BIN := .build/artifacts/sparkle/Sparkle/bin
 SPARKLE_KEY_ACCOUNT := com.yuki777.JaEnKey
 APPCAST := build/appcast.xml
+# 公証に出すための zip。公証と検査が通るまで、配布用の名前の zip は作らない。
+NOTARY_ZIP := build/$(APP_NAME)-notarize.zip
 # appcast に書く zip のダウンロード元。GitHub の Release に添付したファイルの URL になる。
 DOWNLOAD_URL_PREFIX := https://github.com/yuki777/JaEnKey/releases/download/v$(VERSION)/
 
 # 公証（notarization）に使う認証情報の登録名。`xcrun notarytool store-credentials notary` で登録する。
 NOTARY_PROFILE ?= notary
 
-.PHONY: test app install release clean
+.PHONY: test app install release appcast clean
 
 test:
 	swift test
@@ -62,21 +64,31 @@ install: app
 	open $(INSTALLED)
 
 # 配布用の zip と appcast（アップデートの情報を載せたファイル）を作る。
-# Apple の公証を受け、その結果をアプリに添付（staple）してから zip を固め直す。
-# appcast は、固め直したあとの zip（公開するものそのもの）から作り、キーチェーンの鍵で署名する。
-# 作業フォルダに zip を 1 つだけ入れるのは、appcast に載せるのを最新の 1 版だけにするため。
+# 最初に前回の成果物を消す。途中で失敗したときに、古い zip や appcast が配布用の名前で残り、
+# 新しいものと取り違えるのを防ぐため。
+# Apple の公証を受け、その結果をアプリに添付（staple）し、検査が通ってから配布用の zip を作る。
 release: app
-	ditto -c -k --sequesterRsrc --keepParent $(BUNDLE) $(ZIP)
-	xcrun notarytool submit $(ZIP) --keychain-profile "$(NOTARY_PROFILE)" --wait
+	rm -f $(ZIP) $(APPCAST) $(NOTARY_ZIP)
+	ditto -c -k --sequesterRsrc --keepParent $(BUNDLE) $(NOTARY_ZIP)
+	xcrun notarytool submit $(NOTARY_ZIP) --keychain-profile "$(NOTARY_PROFILE)" --wait
 	xcrun stapler staple $(BUNDLE)
-	rm $(ZIP)
-	ditto -c -k --sequesterRsrc --keepParent $(BUNDLE) $(ZIP)
+	rm $(NOTARY_ZIP)
 	spctl --assess --type execute --verbose $(BUNDLE)
+	ditto -c -k --sequesterRsrc --keepParent $(BUNDLE) $(ZIP)
+	$(MAKE) appcast
+	@echo "配布用: $(ZIP) と $(APPCAST)"
+
+# appcast を、配布用の zip（公開するものそのもの）から作り、キーチェーンの鍵で署名する。
+# 作業フォルダに zip を 1 つだけ入れるのは、appcast に載せるのを最新の 1 版だけにするため。
+# アプリに入れた公開鍵とキーチェーンの鍵が合わないと、generate_appcast は警告を出すだけで、
+# 署名のない appcast を作って成功扱いにする。それを公開すると全員の更新が失敗するので、
+# 署名が無ければここで止める。
+appcast:
 	rm -rf build/appcast $(APPCAST)
 	mkdir -p build/appcast
 	cp $(ZIP) build/appcast/
 	$(SPARKLE_BIN)/generate_appcast --account $(SPARKLE_KEY_ACCOUNT) --download-url-prefix "$(DOWNLOAD_URL_PREFIX)" -o $(APPCAST) build/appcast
-	@echo "配布用: $(ZIP) と $(APPCAST)"
+	@grep -q 'sparkle:edSignature="' $(APPCAST) || { rm -f $(APPCAST); echo "appcast に署名がありません。Support/Info.plist の SUPublicEDKey と、キーチェーンの鍵（$(SPARKLE_KEY_ACCOUNT)）が合っているか確かめてください"; exit 1; }
 
 clean:
 	rm -rf .build build
