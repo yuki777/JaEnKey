@@ -15,6 +15,7 @@ private let rightCommandBit: UInt64 = 0x10
 
 private let leftCommandDown = commandFlag | leftCommandBit
 private let rightCommandDown = commandFlag | rightCommandBit
+private let bothCommandsDown = commandFlag | leftCommandBit | rightCommandBit
 private let noModifiers: UInt64 = 0
 
 struct TapDetectorTests {
@@ -76,20 +77,40 @@ struct TapDetectorTests {
         #expect(detector.flagsChanged(keyCode: leftShiftKey, flags: noModifiers, at: 10.3) == nil)
     }
 
-    @Test func bothCommandsDoNotSwitch() {
-        let bothDown = commandFlag | leftCommandBit | rightCommandBit
+    // 急いで「左→右」と押すと、左を離しきる前に右を押すことがある。
+    // そのときは後から押した側（最後に意図した側）で切り替える。
 
-        // 後から押した右を先に離す
+    @Test func laterPressedRightSwitchesWhenLeftIsReleasedFirst() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.000)
+        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothCommandsDown, at: 10.085)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: rightCommandDown, at: 10.108) == nil)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.223) == .right)
+    }
+
+    @Test func laterPressedLeftSwitchesWhenRightIsReleasedFirst() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: rightCommandDown, at: 10.000)
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: bothCommandsDown, at: 10.103)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: leftCommandDown, at: 10.141) == nil)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.257) == .left)
+    }
+
+    @Test func commandTappedWhileTheOtherIsHeldSwitchesOnce() {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
-        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothDown, at: 10.1)
-        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: leftCommandDown, at: 10.2) == nil)
+        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothCommandsDown, at: 10.1)
+        // 後から押した右を先に離す。左はまだ押されている
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: leftCommandDown, at: 10.2) == .right)
+        // 先に押していた左は、途中で右が押されたので単独タップではない
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.3) == nil)
+    }
 
-        // 先に押した左を先に離す
-        detector = TapDetector()
+    @Test func keyPressWhileBothCommandsAreHeldCancels() {
+        var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
-        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothDown, at: 10.1)
+        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothCommandsDown, at: 10.1)
+        detector.cancel()
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: rightCommandDown, at: 10.2) == nil)
         #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.3) == nil)
     }

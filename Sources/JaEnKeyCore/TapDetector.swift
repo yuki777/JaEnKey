@@ -29,7 +29,6 @@ public struct TapDetector {
     /// これ以上押し続けてから離した場合はタップとみなさない（秒）。
     public static let maxHold: TimeInterval = 1.0
 
-    private static let commandFlag: UInt64 = 0x10_0000
     /// Shift / Control / Option / Fn。Caps Lock はオンの間ずっと立ち続けるので含めない。
     private static let otherModifierFlags: UInt64 = 0x2_0000 | 0x4_0000 | 0x8_0000 | 0x80_0000
 
@@ -37,6 +36,9 @@ public struct TapDetector {
     private var pending: (side: Side, downAt: TimeInterval)?
 
     public init() {}
+
+    /// ⌘が押されていて、まだ単独タップになり得る状態か。
+    public var isHolding: Bool { pending != nil }
 
     /// 修飾キーが変化したときに呼ぶ。単独タップが成立したら、その側を返す。
     /// - Parameter flags: `CGEventFlags` の生の値。
@@ -48,19 +50,17 @@ public struct TapDetector {
         }
 
         if flags & side.deviceBit != 0 {
-            // 押下
+            // 押下。急いで左右を続けて押すと、先の⌘を離しきる前に次の⌘を押すことがある。
+            // そのときは後から押した側を候補にする（先に押していた側は、もう単独タップではない）。
             let isAlone = flags & Self.otherModifierFlags == 0
             pending = isAlone ? (side, time) : nil
             return nil
         }
 
-        // 解放。反対側の⌘がまだ押されていれば commandFlag が立ったままになる。
-        defer { self.pending = nil }
-        guard let candidate = pending,
-              candidate.side == side,
-              flags & (Self.commandFlag | Self.otherModifierFlags) == 0,
-              time - candidate.downAt < Self.maxHold
-        else { return nil }
+        // 解放。候補でない側（先に押していた⌘）が離されただけなら、候補はそのまま残す。
+        guard let candidate = pending, candidate.side == side else { return nil }
+        pending = nil
+        guard flags & Self.otherModifierFlags == 0, time - candidate.downAt < Self.maxHold else { return nil }
         return side
     }
 

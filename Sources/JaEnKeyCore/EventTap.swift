@@ -9,19 +9,12 @@ public let log = Logger(subsystem: "com.yuki777.JaEnKey", category: "main")
 @MainActor
 public final class EventTap {
     private let onTap: (TapDetector.Side) -> Void
-    private let keyDownCount: () -> UInt32
     private var detector = TapDetector()
-    private var keyDownsAtLastModifierChange: UInt32 = 0
+    /// 直近に、タップにならなかった⌘の解放があった時刻（診断用）。
+    private var failedReleaseAt: TimeInterval?
     private var port: CFMachPort?
 
-    /// - Parameter keyDownCount: キーボード全体でキーが押された累計回数を返す。
-    public init(
-        keyDownCount: @escaping () -> UInt32 = {
-            CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
-        },
-        onTap: @escaping (TapDetector.Side) -> Void
-    ) {
-        self.keyDownCount = keyDownCount
+    public init(onTap: @escaping (TapDetector.Side) -> Void) {
         self.onTap = onTap
     }
 
@@ -59,10 +52,12 @@ public final class EventTap {
     }
 
     func handle(type: CGEventType, event: CGEvent) {
+        let now = ProcessInfo.processInfo.systemUptime
+
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // 止められていた間の入力は見えていないので、途中の判定は捨てる
-            detector.cancel()
+            cancelTap(because: "event tap was disabled")
             if let port {
                 CGEvent.tapEnable(tap: port, enable: true)
             }
@@ -71,31 +66,49 @@ public final class EventTap {
         case .flagsChanged:
             let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags.rawValue
-            log.debug("flagsChanged keyCode=\(keyCode) flags=\(flags, format: .hex)")
+            // keyDowns はキーボード全体のキー押下の累計。イベントが届くより数十ミリ秒遅れて増えるため、
+            // 判定には使えない（使うと、直前に打ったキーのせいでタップを取り消してしまう）。調査用に記録だけする。
+            log.debug(
+                "flagsChanged keyCode=\(keyCode) flags=\(flags, format: .hex) keyDowns=\(CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)) eventTime=\(event.timestamp)"
+            )
 
-            // 前回の修飾キーの変化からキーが押されていれば、単独タップではない。
-            // 他のアプリのイベントタップに先に消されて、ここに届かなかったキー押下もこれで分かる。
-            let keyDowns = keyDownCount()
-            if keyDowns != keyDownsAtLastModifierChange {
-                detector.cancel()
-            }
-            keyDownsAtLastModifierChange = keyDowns
-
-            let now = ProcessInfo.processInfo.systemUptime
             if let side = detector.flagsChanged(keyCode: keyCode, flags: flags, at: now) {
                 onTap(side)
+            } else if let side = TapDetector.Side(keyCode: keyCode), flags & side.deviceBit == 0 {
+                log.info("command released without a tap (keyCode=\(keyCode))")
+                failedReleaseAt = now
             }
 
         case .scrollWheel:
             // トラックパッドを弾いて指を離したあと、慣性で流れ続けるスクロールは操作ではないので数えない
             if event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0 { return }
-            detector.cancel()
+            let phase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
+            let moved = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) != 0
+                || event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) != 0
+            cancelTap(because: "scroll (phase \(phase), moved \(moved))")
 
         default:
             // 自分が送った英数/かなキーは「他の入力」に数えない
             if event.getIntegerValueField(.eventSourceUserData) == KeySender.marker { return }
-            detector.cancel()
+
+            if type == .keyDown, let failedReleaseAt {
+                let milliseconds = Int((now - failedReleaseAt) * 1000)
+                if milliseconds < 200 {
+                    log.info("keyDown \(milliseconds)ms after a command release that was not a tap")
+                }
+                self.failedReleaseAt = nil
+            }
+            cancelTap(because: type == .keyDown ? "keyDown" : "input of type \(type.rawValue)")
         }
+    }
+
+    /// 単独タップの候補を取り消す。⌘を押している最中だった場合は、理由を診断ログに残す。
+    /// 診断ログに書くのは入力の種類だけで、どのキーかは書かない。
+    private func cancelTap(because reason: String) {
+        if detector.isHolding {
+            log.info("no tap: \(reason, privacy: .public) while command was held")
+        }
+        detector.cancel()
     }
 }
 

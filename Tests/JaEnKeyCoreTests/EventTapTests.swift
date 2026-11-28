@@ -71,18 +71,6 @@ struct EventTapTests {
         #expect(taps == [.left])
     }
 
-    @Test func keyPressThatNeverReachedTheTapSuppressesTap() {
-        var keyDowns: UInt32 = 100
-        var taps: [TapDetector.Side] = []
-        let tap = EventTap(keyDownCount: { keyDowns }) { taps.append($0) }
-
-        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
-        keyDowns += 1 // 他のアプリが横取りして、このタップには届かなかったキー押下
-        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
-
-        #expect(taps.isEmpty)
-    }
-
     @Test func ownEisuKanaEventsDoNotSuppressTap() {
         var taps: [TapDetector.Side] = []
         let tap = EventTap { taps.append($0) }
