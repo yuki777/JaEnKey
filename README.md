@@ -50,18 +50,6 @@ GitHub の Releases から、ビルド済みのアプリを入れます。
 - ネットワーク通信をするコードは含まれていません。
 - 外部のパッケージは使っていません。macOS と Swift に付属するフレームワークだけで作っています。
 
-切り替わらなかったときは、直後に次のコマンドを実行すると、理由（⌘ を押している間にキー押下があった、など）を確かめられます。
-
-```sh
-log show --last 5m --info --predicate 'subsystem == "com.yuki777.JaEnKey" AND process == "JaEnKey"'
-```
-
-修飾キーの変化まで見るには、次のコマンドを実行したまま操作します。
-
-```sh
-log stream --level debug --predicate 'subsystem == "com.yuki777.JaEnKey" AND process == "JaEnKey"'
-```
-
 ## 既知の制限
 
 - 他のアプリが ⌘ とキーの組み合わせを先に受け取って消してしまう場合（一部のグローバルホットキー）は、JaEnKey からそのキー押下が見えないため、単独タップと判定して切り替えることがあります。
