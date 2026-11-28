@@ -18,10 +18,17 @@ US 配列のキーボードで日本語を入力する人向けです。
 
 ## インストール
 
-1. [Releases](https://github.com/yuki777/JaEnKey/releases/latest) から `JaEnKey-<バージョン>.zip` をダウンロードして展開します。
-2. `JaEnKey.app` を「アプリケーション」フォルダに移して開きます。
+GitHub の Releases から、ビルド済みのアプリを入れます。
+
+1. [最新のリリース](https://github.com/yuki777/JaEnKey/releases/latest) を開き、Assets にある `JaEnKey-<バージョン>.zip` をダウンロードします。
+2. ダウンロードした zip をダブルクリックして展開します。`JaEnKey.app` ができます。
+3. `JaEnKey.app` を「アプリケーション」フォルダに移します。
+4. `JaEnKey.app` を開きます。メニューバーにキーボード形のアイコンが出ます。
+5. 下の「初回の設定」に従って、2 つの許可を行います。
 
 配布している zip のアプリは、Developer ID で署名し、Apple の公証を受けています。
+
+新しい版に入れ替えるときは、メニューから JaEnKey を終了し、同じ手順で `JaEnKey.app` を置き換えます。許可はそのまま残ります。
 
 ### ソースからビルドする
 
