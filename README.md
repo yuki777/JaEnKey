@@ -61,7 +61,7 @@ tmux の prefix や Emacs のマークなどで ⌃Space を使う場合は、ma
 メニューバーのキーボード形のアイコンから開きます。先頭にバージョンが表示されます。
 
 - **ログイン時に起動**: オンにすると、ログイン時に自動で起動します。
-- **メニューバーに表示**: 選ぶとアイコンを隠します。隠している間も JaEnKey は動き続けます。もう一度表示するには、Spotlight や「アプリケーション」フォルダから JaEnKey をもう一度開きます。
+- **メニューバーに表示**: 選ぶとアイコンを隠します。隠している間も JaEnKey は動き続けます。もう一度表示するには、Spotlight や「アプリケーション」フォルダから JaEnKey をもう一度開きます。隠したまま JaEnKey が終了していた場合は、1 回目で起動し、もう一度開くと表示されます。
 - **JaEnKey を終了**: 終了します。
 
 ## 動作とプライバシー
@@ -108,14 +108,6 @@ make clean    # ビルド生成物を削除
 1. メニューで「ログイン時に起動」をオフにし、「JaEnKey を終了」を選びます。
 2. `/Applications/JaEnKey.app` をゴミ箱へ移します。
 3. システム設定 > プライバシーとセキュリティ の「入力監視」と「アクセシビリティ」から JaEnKey を削除します（`tccutil reset All com.yuki777.JaEnKey` でも消せます）。
-
-## 参考にしたもの
-
-コードは取り込んでいませんが、次のものを参考にしました。
-
-- [⌘英かな](https://github.com/iMasanari/cmd-eikana) と、[Karabiner-Elements](https://karabiner-elements.pqrs.org/) の「コマンドキーを単独で押したときに英数・かなキーを送信する」ルール: 左右 ⌘ の単独タップで切り替えるという発想
-- [Eikana.spoon](https://github.com/kouhin/Eikana.spoon): 自分が送ったキーイベントに目印を付けて読み飛ばす方法
-- [EisuKana Switch](https://github.com/HaruhikoMotokawa/eisukana-switch): 権限の確認結果がアプリ起動時のまま変わらないことへの対処
 
 ## ライセンス
 
