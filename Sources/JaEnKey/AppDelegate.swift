@@ -2,9 +2,15 @@ import AppKit
 import Carbon.HIToolbox
 import JaEnKeyCore
 import ServiceManagement
+import Sparkle
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    /// アップデートの確認と入れ替えを受け持つ（Sparkle）。
+    /// 確認するのは、メニューで選ばれたときだけ（Info.plist の SUEnableAutomaticChecks が false）。
+    private let updaterController = SPUStandardUpdaterController(
+        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+
     private var statusItem: NSStatusItem?
     private var permissionTimer: Timer?
     private var isReady = false
@@ -112,6 +118,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         menu.addItem(makeInfoItem("JaEnKey \(version)"))
+        // 選べるかどうかは Sparkle が決める（確認している間は選べなくなる）
+        let checkForUpdates = NSMenuItem(
+            title: "アップデートを確認…",
+            action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
+        checkForUpdates.target = updaterController
+        menu.addItem(checkForUpdates)
         menu.addItem(.separator())
 
         let permissionItemsStart = menu.numberOfItems

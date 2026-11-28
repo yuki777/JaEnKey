@@ -10,6 +10,17 @@ INSTALLED := /Applications/$(APP_NAME).app
 CODESIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $$2; exit}')
 # 公証に必要なタイムスタンプは、簡易署名では付けられない
 CODESIGN_FLAGS := --force --options runtime $(if $(filter -,$(CODESIGN_IDENTITY)),,--timestamp)
+SIGN = codesign $(CODESIGN_FLAGS) --sign "$(CODESIGN_IDENTITY)"
+
+# アップデート用のフレームワーク（Sparkle）。アプリの中に同梱する。
+SPARKLE_FRAMEWORK := $(BUNDLE)/Contents/Frameworks/Sparkle.framework
+# Sparkle に付属するツールの場所と、アップデートの署名に使う鍵のキーチェーン上の名前。
+# 鍵は `$(SPARKLE_BIN)/generate_keys --account $(SPARKLE_KEY_ACCOUNT)` で作る。
+SPARKLE_BIN := .build/artifacts/sparkle/Sparkle/bin
+SPARKLE_KEY_ACCOUNT := com.yuki777.JaEnKey
+APPCAST := build/appcast.xml
+# appcast に書く zip のダウンロード元。GitHub の Release に添付したファイルの URL になる。
+DOWNLOAD_URL_PREFIX := https://github.com/yuki777/JaEnKey/releases/download/v$(VERSION)/
 
 # 公証（notarization）に使う認証情報の登録名。`xcrun notarytool store-credentials notary` で登録する。
 NOTARY_PROFILE ?= notary
@@ -23,11 +34,21 @@ app:
 	@test -n "$(CODESIGN_IDENTITY)" || { echo "Developer ID Application 証明書が見つかりません。簡易署名でよければ CODESIGN_IDENTITY=- を付けてください"; exit 1; }
 	swift build -c release
 	rm -rf $(BUNDLE)
-	mkdir -p $(BUNDLE)/Contents/MacOS
+	mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Frameworks $(BUNDLE)/Contents/Resources
 	cp "$$(swift build -c release --show-bin-path)/$(APP_NAME)" $(BUNDLE)/Contents/MacOS/$(APP_NAME)
 	cp Support/Info.plist $(BUNDLE)/Contents/Info.plist
-	codesign $(CODESIGN_FLAGS) --sign "$(CODESIGN_IDENTITY)" $(BUNDLE)
-	codesign --verify --strict $(BUNDLE)
+	# Sparkle を同梱する。中のシンボリックリンクを保つため、cp ではなく ditto を使う。
+	ditto "$$(swift build -c release --show-bin-path)/Sparkle.framework" $(SPARKLE_FRAMEWORK)
+	cp .build/checkouts/Sparkle/LICENSE $(BUNDLE)/Contents/Resources/Sparkle-LICENSE.txt
+	install_name_tool -add_rpath @executable_path/../Frameworks $(BUNDLE)/Contents/MacOS/$(APP_NAME)
+	# Sparkle の部品は、内側から順に 1 つずつ署名する（Sparkle の公式手順。--deep は使わない）。
+	$(SIGN) $(SPARKLE_FRAMEWORK)/Versions/B/XPCServices/Installer.xpc
+	$(SIGN) --preserve-metadata=entitlements $(SPARKLE_FRAMEWORK)/Versions/B/XPCServices/Downloader.xpc
+	$(SIGN) $(SPARKLE_FRAMEWORK)/Versions/B/Autoupdate
+	$(SIGN) $(SPARKLE_FRAMEWORK)/Versions/B/Updater.app
+	$(SIGN) $(SPARKLE_FRAMEWORK)
+	$(SIGN) $(BUNDLE)
+	codesign --verify --deep --strict $(BUNDLE)
 
 # 動かすのは /Applications に置いたコピーだけにする（build/ のコピーは起動しない）。
 # 古いプロセスが終わりきる前に開くと、二重起動の防止で新しい方が起動しないので、終了を待つ。
@@ -38,15 +59,22 @@ install: app
 	ditto $(BUNDLE) $(INSTALLED)
 	open $(INSTALLED)
 
-# 配布用の zip を作る。Apple の公証を受け、その結果をアプリに添付（staple）してから固め直す。
+# 配布用の zip と appcast（アップデートの情報を載せたファイル）を作る。
+# Apple の公証を受け、その結果をアプリに添付（staple）してから zip を固め直す。
+# appcast は、固め直したあとの zip（公開するものそのもの）から作り、キーチェーンの鍵で署名する。
+# 作業フォルダに zip を 1 つだけ入れるのは、appcast に載せるのを最新の 1 版だけにするため。
 release: app
-	ditto -c -k --keepParent $(BUNDLE) $(ZIP)
+	ditto -c -k --sequesterRsrc --keepParent $(BUNDLE) $(ZIP)
 	xcrun notarytool submit $(ZIP) --keychain-profile "$(NOTARY_PROFILE)" --wait
 	xcrun stapler staple $(BUNDLE)
 	rm $(ZIP)
-	ditto -c -k --keepParent $(BUNDLE) $(ZIP)
+	ditto -c -k --sequesterRsrc --keepParent $(BUNDLE) $(ZIP)
 	spctl --assess --type execute --verbose $(BUNDLE)
-	@echo "配布用: $(ZIP)"
+	rm -rf build/appcast $(APPCAST)
+	mkdir -p build/appcast
+	cp $(ZIP) build/appcast/
+	$(SPARKLE_BIN)/generate_appcast --account $(SPARKLE_KEY_ACCOUNT) --download-url-prefix "$(DOWNLOAD_URL_PREFIX)" -o $(APPCAST) build/appcast
+	@echo "配布用: $(ZIP) と $(APPCAST)"
 
 clean:
 	rm -rf .build build
