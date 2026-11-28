@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // メニューバーに表示するかどうかを、この名前で macOS が覚えておく（次回の起動でも同じ状態になる）
         statusItem.autosaveName = "JaEnKey"
         statusItem.behavior = .removalAllowed
-        statusItem.button?.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "JaEnKey")
+        statusItem.button?.image = NSImage(systemSymbolName: "command", accessibilityDescription: "JaEnKey")
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
