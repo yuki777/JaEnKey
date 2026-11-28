@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+build/
+.DS_Store
+
+# 作業メモ（計画・教訓）は手元だけに置く
+tasks/

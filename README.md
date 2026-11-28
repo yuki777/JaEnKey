@@ -1,0 +1,92 @@
+# JaEnKey
+
+左右の ⌘ キーを単独で押して離すだけで、英語と日本語の入力を切り替える macOS のメニューバーアプリです。機能はこれだけです。
+
+- 左 ⌘ を単独でタップ → 英語（英数キーを押したのと同じ）
+- 右 ⌘ を単独でタップ → 日本語（かなキーを押したのと同じ）
+
+US 配列のキーボードで日本語を入力する人向けです。⌘C や ⌘+クリックのように、⌘ を押している間に他のキー・クリック・スクロールがあった場合は何もしません。1 秒以上押し続けてから離した場合も切り替えません。
+
+## 動作環境
+
+- macOS 14 以降、Apple シリコン搭載の Mac
+- 動作を確認しているのは、macOS 27.2、US 配列の内蔵キーボード、ABC と Google 日本語入力の組み合わせです。
+
+## インストール
+
+ソースからビルドします。必要なものは Xcode（Swift 6）です。
+
+```sh
+git clone https://github.com/yuki777/JaEnKey.git
+cd JaEnKey
+make install
+```
+
+`make install` は、ビルドして署名し、`/Applications/JaEnKey.app` に置いて起動します。署名には、キーチェーンにある Developer ID Application 証明書を探して使います。証明書がない場合は、簡易署名でビルドできます。
+
+```sh
+make install CODESIGN_IDENTITY=-
+```
+
+簡易署名では、ビルドし直すたびに macOS が別のアプリとみなすので、下記の許可をやり直すことになります。
+
+## 初回の設定
+
+初回の起動時に、macOS から次の 2 つの許可を求められます。システム設定 > プライバシーとセキュリティ で JaEnKey をオンにしてください。
+
+| 許可 | 何のために使うか | 許可したあと |
+|---|---|---|
+| 入力監視 | ⌘ キーが押された・離されたことを知るため | JaEnKey を起動し直します |
+| アクセシビリティ | 英数キー/かなキーのイベントを送って切り替えるため | そのままで構いません |
+
+許可が足りない間は、メニューバーのキーボード形のアイコンが薄く表示され、メニューに設定を開く項目が出ます。
+
+ログイン時に自動で起動したい場合は、メニューの「ログイン時に起動」をオンにします。
+
+### ⌃Space を他の用途に使っている場合
+
+tmux の prefix や Emacs のマークなどで ⌃Space を使う場合は、macOS 標準のショートカット「前の入力ソースを選択」（⌃Space）をオフにしてください。システム設定 > キーボード > キーボードショートカット… > 入力ソース にあります。有効のままだと、macOS が ⌃Space を先に受け取って入力を切り替えてしまいます。
+
+## 動作とプライバシー
+
+- キーボードとマウスのイベントは見るだけで、止めたり書き換えたりしません。
+- ログに残すのは「修飾キーが変化したこと」と「タップを検出したこと」だけです。通常のキー入力の内容は記録しません。
+- ネットワーク通信をするコードは含まれていません。
+- 外部のパッケージは使っていません。macOS と Swift に付属するフレームワークだけで作っています。
+
+ログは次のコマンドで見られます。
+
+```sh
+log stream --level debug --predicate 'subsystem == "com.yuki777.JaEnKey" AND process == "JaEnKey"'
+```
+
+## 開発
+
+```sh
+make test     # 単体テスト
+make install  # ビルドして署名し、/Applications/JaEnKey.app に置いて起動
+make release  # 配布用の zip を作る（Apple の公証を受ける）
+make clean    # ビルド生成物を削除
+```
+
+`make release` を使うには、公証に使う認証情報を、あらかじめ `xcrun notarytool store-credentials notary` で登録しておきます。
+
+判定ロジック（`TapDetector`）、イベントの読み取り（`EventTap`）、キー送出（`KeySender`）は `Sources/JaEnKeyCore` にあり、単体テストがあります。メニューと権限の処理は `Sources/JaEnKey` にあります。
+
+## アンインストール
+
+1. メニューで「ログイン時に起動」をオフにし、「JaEnKey を終了」を選びます。
+2. `/Applications/JaEnKey.app` をゴミ箱へ移します。
+3. システム設定 > プライバシーとセキュリティ の「入力監視」と「アクセシビリティ」から JaEnKey を削除します（`tccutil reset All com.yuki777.JaEnKey` でも消せます）。
+
+## 参考にしたもの
+
+コードは取り込んでいませんが、次のものを参考にしました。
+
+- [⌘英かな](https://github.com/iMasanari/cmd-eikana) と、[Karabiner-Elements](https://karabiner-elements.pqrs.org/) の「コマンドキーを単独で押したときに英数・かなキーを送信する」ルール: 左右 ⌘ の単独タップで切り替えるという発想
+- [Eikana.spoon](https://github.com/kouhin/Eikana.spoon): 自分が送ったキーイベントに目印を付けて読み飛ばす方法
+- [EisuKana Switch](https://github.com/HaruhikoMotokawa/eisukana-switch): 権限の確認結果がアプリ起動時のまま変わらないことへの対処
+
+## ライセンス
+
+[MIT License](LICENSE)
