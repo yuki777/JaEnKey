@@ -8,8 +8,10 @@ INSTALLED := /Applications/$(APP_NAME).app
 # 同じ証明書で署名し続けると、ビルドし直しても macOS の権限（入力監視・アクセシビリティ）の許可が残る。
 # 証明書がない場合は `make install CODESIGN_IDENTITY=-` で簡易署名にできる（ビルドのたびに許可し直しになる）。
 CODESIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $$2; exit}')
-# 公証に必要なタイムスタンプは、簡易署名では付けられない
-CODESIGN_FLAGS := --force --options runtime $(if $(filter -,$(CODESIGN_IDENTITY)),,--timestamp)
+# 公証に必要な Hardened Runtime とタイムスタンプは、Developer ID で署名するときだけ付ける。
+# タイムスタンプは簡易署名では付けられない。Hardened Runtime を簡易署名に付けると、同梱した
+# Sparkle を読み込めず起動に失敗する（同じチームの署名を求められるが、簡易署名にはチームがない）。
+CODESIGN_FLAGS := --force $(if $(filter -,$(CODESIGN_IDENTITY)),,--options runtime --timestamp)
 SIGN = codesign $(CODESIGN_FLAGS) --sign "$(CODESIGN_IDENTITY)"
 
 # アップデート用のフレームワーク（Sparkle）。アプリの中に同梱する。
