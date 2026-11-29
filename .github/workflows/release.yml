@@ -8,6 +8,8 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+  # 一時的: 登録した Secrets の確認のため、この PR でも動かす（リリースは作らない）。確認できたら消す。
+  pull_request:
 
 permissions:
   contents: write
