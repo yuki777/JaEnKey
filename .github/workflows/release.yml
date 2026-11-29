@@ -1,0 +1,142 @@
+name: Release
+
+# v1.2.0 のようなタグを push すると、ビルド・署名・公証をして、zip と appcast.xml を添付したリリースを作る。
+# 手動実行（Run workflow）では、同じ手順でビルドするが、リリースは作らず、成果物を Artifacts に置くだけにする。
+# 必要な Secrets と手順は DEV.md を参照。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同じタグのビルドを同時に 2 つ走らせない。公証の途中で止めないよう、後から来た方を待たせる。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+# 既定のシェルだと、パイプの途中の失敗を見逃す。bash を明示して、pipefail を有効にする。
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # 時間のかかるビルドと公証の前に、タグの付け間違いを見つけて止める。
+      - name: バージョンを確かめる
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Support/Info.plist)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            exit 0
+          fi
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::タグ $GITHUB_REF_NAME が、Support/Info.plist のバージョン $version と一致しません（タグは v$version のはずです）"
+            exit 1
+          fi
+          # 公開済みのファイルを別の中身で置き換えない。作り直すときは、リリースのファイルを先に消す。
+          assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if grep -qx -e "JaEnKey-$version.zip" -e "appcast.xml" <<< "$assets"; then
+            echo "::error::リリース $GITHUB_REF_NAME には、すでに zip か appcast.xml が添付されています"
+            exit 1
+          fi
+
+      # Secrets は、このステップでだけ読む。後のステップには、ここで作ったファイルの場所だけを渡す。
+      - name: 署名と公証の準備をする
+        env:
+          DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 }}
+          DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          missing=0
+          for name in DEVELOPER_ID_CERT_P12_BASE64 DEVELOPER_ID_CERT_PASSWORD NOTARY_API_KEY_P8 NOTARY_API_KEY_ID NOTARY_API_ISSUER_ID SPARKLE_ED_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secrets に $name が登録されていません（DEV.md を参照）"
+              missing=1
+            fi
+          done
+          [ "$missing" = 0 ] || exit 1
+
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          certificate="$RUNNER_TEMP/developer-id.p12"
+
+          # Developer ID の証明書を、このジョブだけで使うキーチェーンに入れる。
+          printf '%s' "$DEVELOPER_ID_CERT_P12_BASE64" | base64 --decode > "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -P "$DEVELOPER_ID_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          rm "$certificate"
+          # Makefile と codesign が証明書を見つけられるよう、検索対象のキーチェーンに加える。
+          security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
+          identities=$(security find-identity -v -p codesigning "$keychain")
+          if [[ "$identities" != *"Developer ID Application"* ]]; then
+            echo "::error::DEVELOPER_ID_CERT_P12_BASE64 に、有効な Developer ID Application 証明書（秘密鍵つき）が入っていません"
+            # 無効と判定された証明書があれば、その理由を表示する。
+            security find-identity -p codesigning "$keychain" || true
+            exit 1
+          fi
+
+          printf '%s\n' "$NOTARY_API_KEY_P8" > "$RUNNER_TEMP/notary-api-key.p8"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle-ed-private-key"
+          {
+            echo "NOTARY_ARGS=--key $RUNNER_TEMP/notary-api-key.p8 --key-id $NOTARY_API_KEY_ID --issuer $NOTARY_API_ISSUER_ID"
+            echo "SPARKLE_KEY_ARGS=--ed-key-file $RUNNER_TEMP/sparkle-ed-private-key"
+          } >> "$GITHUB_ENV"
+
+      # 手元用の既定値（キーチェーンの登録名と鍵）の代わりに、上で用意したファイルを使わせる。
+      - name: ビルドして公証を受ける
+        run: make release NOTARY_ARGS="$NOTARY_ARGS" SPARKLE_KEY_ARGS="$SPARKLE_KEY_ARGS"
+
+      - name: 成果物を Artifacts に置く（手動実行のとき）
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v6
+        with:
+          name: JaEnKey-${{ steps.version.outputs.version }}
+          path: |
+            build/JaEnKey-${{ steps.version.outputs.version }}.zip
+            build/appcast.xml
+          if-no-files-found: error
+          retention-days: 7
+
+      # 新しく作るときは、gh がファイルを添付し終えてから公開するので、
+      # 「最新のリリースなのに appcast.xml がない」時間ができない。
+      # GitHub の画面で先にリリースを作ってあった場合は、そのリリースに添付する。
+      - name: リリースを作る（タグを push したとき）
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "build/JaEnKey-$VERSION.zip" build/appcast.xml
+          else
+            gh release create "$GITHUB_REF_NAME" "build/JaEnKey-$VERSION.zip" build/appcast.xml \
+              --verify-tag --title "JaEnKey $VERSION" --generate-notes
+          fi
+
+      - name: 鍵と証明書を消す
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary-api-key.p8" "$RUNNER_TEMP/sparkle-ed-private-key"
