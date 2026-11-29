@@ -74,9 +74,12 @@ install: app
 # 配布用の zip と appcast（アップデートの情報を載せたファイル）を作る。
 # 最初に前回の成果物を消す。途中で失敗したときに、古い zip や appcast が配布用の名前で残り、
 # 新しいものと取り違えるのを防ぐため。
+# app を依存先に書くと、ビルドと署名が削除より先に動き、そこで失敗すると古いものが残る。
+# そのため、削除のあとに呼び出す。
 # Apple の公証を受け、その結果をアプリに添付（staple）し、検査が通ってから配布用の zip を作る。
-release: app
+release:
 	rm -f $(ZIP) $(APPCAST) $(NOTARY_ZIP)
+	$(MAKE) app
 	ditto -c -k --sequesterRsrc --keepParent $(BUNDLE) $(NOTARY_ZIP)
 	xcrun notarytool submit $(NOTARY_ZIP) $(NOTARY_ARGS) --wait
 	xcrun stapler staple $(BUNDLE)
