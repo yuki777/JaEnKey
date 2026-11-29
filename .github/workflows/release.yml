@@ -19,6 +19,11 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+# 既定のシェルだと、パイプの途中の失敗を見逃す。bash を明示して、pipefail を有効にする。
+defaults:
+  run:
+    shell: bash
+
 jobs:
   release:
     runs-on: macos-15
@@ -81,15 +86,26 @@ jobs:
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$certificate" -P "$DEVELOPER_ID_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          echo "Developer ID の証明書（.p12）を読み込みます"
+          if ! security import "$certificate" -P "$DEVELOPER_ID_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"; then
+            echo "::error::DEVELOPER_ID_CERT_P12_BASE64 の .p12 を読み込めませんでした"
+            # 原因を調べられるよう、.p12 の構成（証明書の名前と、鍵・証明書の数）だけを表示する。鍵そのものは出さない。
+            /usr/bin/openssl pkcs12 -in "$certificate" -passin env:DEVELOPER_ID_CERT_PASSWORD -info -nokeys 2>&1 \
+              | grep -E "^(MAC|PKCS7|Certificate bag|Shrouded Keybag|Key bag)|subject=|issuer=|friendlyName" || true
+            exit 1
+          fi
           security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
           rm "$certificate"
           # 証明書の発行元（Apple の中間証明書）がランナーにないと、証明書が無効と判定されて署名できない。
           # 2027 年 2 月まで有効な古い系統と、新しい系統（G2）の両方を、同じキーチェーンに入れておく。
+          # ここで入れられなくても止めない。証明書が有効かどうかは、すぐ下でまとめて確かめる。
           for name in DeveloperIDCA DeveloperIDG2CA; do
-            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.cer" "https://www.apple.com/certificateauthority/$name.cer"
-            security import "$RUNNER_TEMP/$name.cer" -k "$keychain"
-            rm "$RUNNER_TEMP/$name.cer"
+            echo "中間証明書 $name を読み込みます"
+            if ! { curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.cer" "https://www.apple.com/certificateauthority/$name.cer" \
+                   && security import "$RUNNER_TEMP/$name.cer" -k "$keychain"; }; then
+              echo "::notice::中間証明書 $name は読み込めませんでした（すでにランナーに入っている場合は問題ありません）"
+            fi
+            rm -f "$RUNNER_TEMP/$name.cer"
           done
           # Makefile と codesign が証明書を見つけられるよう、検索対象のキーチェーンに加える。
           security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
