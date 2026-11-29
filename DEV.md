@@ -43,7 +43,7 @@ Actions の画面で Release を手動実行（Run workflow）すると、同じ
 | `NOTARY_API_ISSUER_ID` | App Store Connect の Issuer ID |
 | `SPARKLE_ED_PRIVATE_KEY` | アップデートの署名に使う秘密鍵（書き出したファイルの中身） |
 
-- 証明書: キーチェーンアクセスの「自分の証明書」で `Developer ID Application: …` を選び、「書き出す」で .p12 にします。パスワードは空にせず、必ず付けます。`base64 -i <書き出した .p12> | pbcopy` でコピーした文字列を登録します。
+- 証明書: キーチェーンアクセスの「自分の証明書」で `Developer ID Application: …` を選び、「書き出す」で .p12 にします。パスワードは空にせず、必ず付けます。`base64 -i <書き出した .p12> | pbcopy` でコピーした文字列を登録します。証明書には有効期限があるので、更新したら、この 2 つを登録し直します。
 - 公証の API キー: [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api) の「ユーザとアクセス」→「統合」→「App Store Connect API」→「チームキー」で、アクセスを「Developer」にしてキーを作ります。.p8 は一度しかダウンロードできません。キー ID と Issuer ID は同じ画面に出ます。
 - アップデートの秘密鍵: 手元のキーチェーンにある鍵を書き出します。新しく作り直すと、公開済みのアプリが更新を受け取れなくなるので、必ず今の鍵を書き出します。登録したら、書き出したファイルは消します。
 

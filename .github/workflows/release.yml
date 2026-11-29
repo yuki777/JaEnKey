@@ -82,6 +82,13 @@ jobs:
           security import "$certificate" -P "$DEVELOPER_ID_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
           security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
           rm "$certificate"
+          # 証明書の発行元（Apple の中間証明書）がランナーにないと、証明書が無効と判定されて署名できない。
+          # 2027 年 2 月まで有効な古い系統と、新しい系統（G2）の両方を、同じキーチェーンに入れておく。
+          for name in DeveloperIDCA DeveloperIDG2CA; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.cer" "https://www.apple.com/certificateauthority/$name.cer"
+            security import "$RUNNER_TEMP/$name.cer" -k "$keychain"
+            rm "$RUNNER_TEMP/$name.cer"
+          done
           # Makefile と codesign が証明書を見つけられるよう、検索対象のキーチェーンに加える。
           security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
           identities=$(security find-identity -v -p codesigning "$keychain")
