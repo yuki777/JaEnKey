@@ -1,21 +1,18 @@
 name: Release
 
-# v1.2.0 のようなタグを push すると、ビルド・署名・公証をして、zip と appcast.xml を添付したリリースを作る。
+# main に変更が入るたびに、tagpr が「次のリリース」の PR を作る（または更新する）。
+# その PR をマージすると、tagpr がタグを付け、続けて release ジョブがビルド・署名・公証をして、
+# zip と appcast.xml を添付したリリースを作る。
 # 手動実行（Run workflow）では、同じ手順でビルドするが、リリースは作らず、成果物を Artifacts に置くだけにする。
 # 必要な Secrets と手順は DEV.md を参照。
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - main
   workflow_dispatch:
 
-permissions:
-  contents: write
-
-# 同じタグのビルドを同時に 2 つ走らせない。公証の途中で止めないよう、後から来た方を待たせる。
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+# 権限は、ジョブごとに必要なものだけを与える。
+permissions: {}
 
 # 既定のシェルだと、パイプの途中の失敗を見逃す。bash を明示して、pipefail を有効にする。
 defaults:
@@ -23,17 +20,46 @@ defaults:
     shell: bash
 
 jobs:
-  release:
-    runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      GH_REPO: ${{ github.repository }}
+  # リリース用の PR を作る・更新する。その PR がマージされた直後の実行では、タグを付けて、その名前を出力する。
+  tagpr:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      tag: ${{ steps.tagpr.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - id: tagpr
+        uses: Songmu/tagpr@047aec4b6c0ce166f52958b5a97f5a3d927fd65b # v1.22.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # 時間のかかるビルドと公証の前に、タグの付け間違いを見つけて止める。
+  # tagpr がタグを付けたときと、手動実行のときだけ動く。
+  # 手動実行では tagpr ジョブが動かないので、!cancelled() を付けて、このジョブまで飛ばされないようにする。
+  release:
+    needs: tagpr
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.tagpr.outputs.tag != '') }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      # tagpr が付けたタグ。手動実行のときは空。
+      TAG: ${{ needs.tagpr.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.tagpr.outputs.tag || github.ref }}
+          persist-credentials: false
+
+      # 時間のかかるビルドと公証の前に、食い違いを見つけて止める。
       - name: バージョンを確かめる
         id: version
         env:
@@ -41,17 +67,16 @@ jobs:
         run: |
           version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Support/Info.plist)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" != push ]; then
+          if [ -z "$TAG" ]; then
             exit 0
           fi
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::タグ $GITHUB_REF_NAME が、Support/Info.plist のバージョン $version と一致しません（タグは v$version のはずです）"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::タグ $TAG が、Support/Info.plist のバージョン $version と一致しません（タグは v$version のはずです）"
             exit 1
           fi
-          # 公開済みのファイルを別の中身で置き換えない。作り直すときは、リリースのファイルを先に消す。
-          assets=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' 2>/dev/null || true)
-          if grep -qx -e "JaEnKey-$version.zip" -e "appcast.xml" <<< "$assets"; then
-            echo "::error::リリース $GITHUB_REF_NAME には、すでに zip か appcast.xml が添付されています"
+          # 公開済みのリリースを別の中身で置き換えない。作り直すときは、先にそのリリースを消す。
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::リリース $TAG は、すでにあります"
             exit 1
           fi
 
@@ -109,7 +134,7 @@ jobs:
         run: make release NOTARY_ARGS="$NOTARY_ARGS" SPARKLE_KEY_ARGS="$SPARKLE_KEY_ARGS"
 
       - name: 成果物を Artifacts に置く（手動実行のとき）
-        if: github.event_name != 'push'
+        if: env.TAG == ''
         uses: actions/upload-artifact@v6
         with:
           name: JaEnKey-${{ steps.version.outputs.version }}
@@ -119,21 +144,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # 新しく作るときは、gh がファイルを添付し終えてから公開するので、
+      # gh は、ファイルを添付し終えてからリリースを公開するので、
       # 「最新のリリースなのに appcast.xml がない」時間ができない。
-      # GitHub の画面で先にリリースを作ってあった場合は、そのリリースに添付する。
-      - name: リリースを作る（タグを push したとき）
-        if: github.event_name == 'push'
+      - name: リリースを作る（タグが付いたとき）
+        if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "build/JaEnKey-$VERSION.zip" build/appcast.xml
-          else
-            gh release create "$GITHUB_REF_NAME" "build/JaEnKey-$VERSION.zip" build/appcast.xml \
-              --verify-tag --title "JaEnKey $VERSION" --generate-notes
-          fi
+          gh release create "$TAG" "build/JaEnKey-$VERSION.zip" build/appcast.xml \
+            --verify-tag --title "JaEnKey $VERSION" --generate-notes
 
       - name: 鍵と証明書を消す
         if: always()
