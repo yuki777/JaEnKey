@@ -14,21 +14,22 @@ make clean    # ビルド生成物を削除
 
 ## GitHub Actions でリリースする
 
-`v1.2.0` のようなタグを push すると、GitHub Actions（`.github/workflows/release.yml`）が `make release` を実行し、zip と `appcast.xml` を添付したリリースを作ります。
+リリースは、[tagpr](https://github.com/Songmu/tagpr) が作る PR をマージするだけです。バージョンを手で上げたり、タグを付けたりする必要はありません。
 
-1. `Support/Info.plist` の `CFBundleShortVersionString` と `CFBundleVersion` を上げて、main に入れます。
-2. そのコミットにタグを付けて push します。タグは `v` + `CFBundleShortVersionString` にします（一致しないと、ビルドの前に止まります）。
+1. main に変更が入ると、GitHub Actions（`.github/workflows/release.yml`）の tagpr が「Release for v1.2.0」のような PR を作ります。すでにあれば、最新の main に合わせて作り直します。この PR は、`Support/Info.plist` の `CFBundleShortVersionString` と `CFBundleVersion` を上げるだけのものです。
+2. リリースしたくなったら、その PR をマージします。すぐにマージする必要はなく、開いたままにしておけば、main が進むたびに更新されます。
+3. マージすると、tagpr がタグ（`v1.2.0`）を付け、続けて同じワークフローが `make release` を実行して、zip と `appcast.xml` を添付したリリースを公開します。説明文は自動で作られるので、必要なら GitHub の画面で書き換えます。
 
-   ```sh
-   git tag v1.2.0
-   git push origin v1.2.0
-   ```
+次のバージョンは、既定では末尾の番号が 1 つ上がります（1.1.0 → 1.1.1）。変えたいときは、次のどちらかにします。
 
-3. 数分でリリースが公開されます。説明文は自動で作られるので、必要なら GitHub の画面で書き換えます。
+- main にマージする PR に、`minor`（1.1.0 → 1.2.0）か `major`（1.1.0 → 2.0.0）のラベルを付けておきます。tagpr がそれを見て、次のバージョンを決めます。
+- すでにできているリリース用の PR のバージョンを変えるときは、その PR のブランチで `Support/Info.plist` の `CFBundleShortVersionString` を直接書き換えます。マージした時点の値がタグになります。
 
-GitHub の画面で、新しいタグを指定してリリースを作っても動きます。その場合は、作ったリリースにファイルが添付されます。ただし、添付が終わるまでの数分間は、最新のリリースに `appcast.xml` も zip もない状態になり、その間の「アップデートを確認…」は失敗します。
+リリース用の PR に `tagpr:minor` や `tagpr:major` のラベルを付けるだけでは、すぐには変わりません。次に main が進んで PR が作り直されるときに反映されます。
 
-Actions の画面で Release を手動実行（Run workflow）すると、同じ手順でビルドしますが、リリースは作らず、成果物を Artifacts に置くだけにします。Secrets を登録したあとの確認に使えます。
+tagpr が PR を作れるように、リポジトリの Settings → Actions → General → Workflow permissions で、「Allow GitHub Actions to create and approve pull requests」を有効にしておきます。tagpr の設定は `.tagpr` にあります。
+
+Actions の画面で Release を手動実行（Run workflow）すると、同じ手順でビルドしますが、タグもリリースも作らず、成果物を Artifacts に置くだけにします。Secrets を登録し直したあとの確認に使えます。
 
 ### 必要な Secrets
 

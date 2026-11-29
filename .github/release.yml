@@ -1,0 +1,5 @@
+# リリースの説明文（自動生成）の設定。tagpr が作るリリース用の PR は、説明文に載せない。
+changelog:
+  exclude:
+    labels:
+      - tagpr
