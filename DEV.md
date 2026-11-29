@@ -20,7 +20,12 @@ make clean    # ビルド生成物を削除
 2. リリースしたくなったら、その PR をマージします。すぐにマージする必要はなく、開いたままにしておけば、main が進むたびに更新されます。
 3. マージすると、tagpr がタグ（`v1.2.0`）を付け、続けて同じワークフローが `make release` を実行して、zip と `appcast.xml` を添付したリリースを公開します。説明文は自動で作られるので、必要なら GitHub の画面で書き換えます。
 
-次のバージョンは、既定では末尾の番号が 1 つ上がります（1.1.0 → 1.1.1）。変えたいときは、マージする前に、tagpr の PR に `tagpr:minor`（1.1.0 → 1.2.0）か `tagpr:major`（1.1.0 → 2.0.0）のラベルを付けます。PR のブランチで `Support/Info.plist` のバージョンを直接書き換えても構いません。マージした時点の値がタグになります。
+次のバージョンは、既定では末尾の番号が 1 つ上がります（1.1.0 → 1.1.1）。変えたいときは、次のどちらかにします。
+
+- main にマージする PR に、`minor`（1.1.0 → 1.2.0）か `major`（1.1.0 → 2.0.0）のラベルを付けておきます。tagpr がそれを見て、次のバージョンを決めます。
+- すでにできているリリース用の PR のバージョンを変えるときは、その PR のブランチで `Support/Info.plist` の `CFBundleShortVersionString` を直接書き換えます。マージした時点の値がタグになります。
+
+リリース用の PR に `tagpr:minor` や `tagpr:major` のラベルを付けるだけでは、すぐには変わりません。次に main が進んで PR が作り直されるときに反映されます。
 
 tagpr が PR を作れるように、リポジトリの Settings → Actions → General → Workflow permissions で、「Allow GitHub Actions to create and approve pull requests」を有効にしておきます。tagpr の設定は `.tagpr` にあります。
 
