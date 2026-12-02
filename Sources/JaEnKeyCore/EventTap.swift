@@ -8,13 +8,16 @@ public let log = Logger(subsystem: "com.yuki777.JaEnKey", category: "main")
 /// イベントは見るだけで、止めたり書き換えたりしない。
 @MainActor
 public final class EventTap {
+    /// ⌘を離しきる前に次のキーが押されたときの扱い。
+    public let rolloverPolicy: RolloverPolicy
     private let onTap: (TapDetector.Side) -> Void
     private var detector = TapDetector()
     /// 直近に、タップにならなかった⌘の解放があった時刻（診断用）。
     private var failedReleaseAt: TimeInterval?
     private var port: CFMachPort?
 
-    public init(onTap: @escaping (TapDetector.Side) -> Void) {
+    public init(rolloverPolicy: RolloverPolicy = .ignore, onTap: @escaping (TapDetector.Side) -> Void) {
+        self.rolloverPolicy = rolloverPolicy
         self.onTap = onTap
     }
 
@@ -27,8 +30,9 @@ public final class EventTap {
 
         // ⌘と組み合わせて使われる入力。どれかが来たら単独タップではない。
         // ボタンを離すイベントも見るのは、ドラッグの途中で⌘を押してドロップした場合を除くため。
+        // キーを離すイベントは、⌘とキーのどちらが先に離されたかを知るために見る。
         let types: [CGEventType] = [
-            .flagsChanged, .keyDown, .scrollWheel,
+            .flagsChanged, .keyDown, .keyUp, .scrollWheel,
             .leftMouseDown, .rightMouseDown, .otherMouseDown,
             .leftMouseUp, .rightMouseUp, .otherMouseUp,
         ]
@@ -57,7 +61,7 @@ public final class EventTap {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // 止められていた間の入力は見えていないので、途中の判定は捨てる
-            cancelTap(because: "event tap was disabled")
+            cancelTap(because: "event tap was disabled", at: now)
             if let port {
                 CGEvent.tapEnable(tap: port, enable: true)
             }
@@ -72,11 +76,23 @@ public final class EventTap {
                 "flagsChanged keyCode=\(keyCode) flags=\(flags, format: .hex) keyDowns=\(CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)) eventTime=\(event.timestamp)"
             )
 
-            if let side = detector.flagsChanged(keyCode: keyCode, flags: flags, at: now) {
+            switch detector.flagsChanged(keyCode: keyCode, flags: flags, at: now) {
+            case .tap(let side):
                 onTap(side)
-            } else if let side = TapDetector.Side(keyCode: keyCode), flags & side.deviceBit == 0 {
-                log.info("command released without a tap (keyCode=\(keyCode))")
-                failedReleaseAt = now
+            case .rollover(let side, let held, let overlap):
+                // 何日か使った結果をあとで数えられるよう、ディスクに残るレベル（notice）で書く
+                log.notice(
+                    "rollover: command released \(Self.milliseconds(overlap))ms after a keyDown and before its keyUp (keyCode=\(keyCode), held \(Self.milliseconds(held))ms, rollover=\(self.rolloverPolicy.rawValue, privacy: .public))"
+                )
+                switch rolloverPolicy {
+                case .ignore: failedReleaseAt = now
+                case .switchInput: onTap(side)
+                }
+            case nil:
+                if let side = TapDetector.Side(keyCode: keyCode), flags & side.deviceBit == 0 {
+                    log.info("command released without a tap (keyCode=\(keyCode))")
+                    failedReleaseAt = now
+                }
             }
 
         case .scrollWheel:
@@ -85,30 +101,52 @@ public final class EventTap {
             let phase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
             let moved = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) != 0
                 || event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) != 0
-            cancelTap(because: "scroll (phase \(phase), moved \(moved))")
+            cancelTap(because: "scroll (phase \(phase), moved \(moved))", at: now)
 
-        default:
+        case .keyDown, .keyUp:
             // 自分が送った英数/かなキーは「他の入力」に数えない
             if event.getIntegerValueField(.eventSourceUserData) == KeySender.marker { return }
+            // どのキーかは、⌘とどちらが先に離されたかを見分けるためだけに使い、診断ログには書かない
+            let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
+            if type == .keyUp {
+                detector.keyUp(keyCode: keyCode)
+                return
+            }
 
-            if type == .keyDown, let failedReleaseAt {
-                let milliseconds = Int((now - failedReleaseAt) * 1000)
+            if let failedReleaseAt {
+                let milliseconds = Self.milliseconds(now - failedReleaseAt)
                 if milliseconds < 200 {
                     log.info("keyDown \(milliseconds)ms after a command release that was not a tap")
                 }
                 self.failedReleaseAt = nil
             }
-            cancelTap(because: type == .keyDown ? "keyDown" : "input of type \(type.rawValue)")
+            logNoTap(because: "keyDown", at: now)
+            detector.keyDown(keyCode: keyCode, at: now)
+
+        default:
+            // クリックと、音量・輝度などの特殊キー
+            cancelTap(because: "input of type \(type.rawValue)", at: now)
         }
     }
 
-    /// 単独タップの候補を取り消す。⌘を押している最中だった場合は、理由を診断ログに残す。
-    /// 診断ログに書くのは入力の種類だけで、どのキーかは書かない。
-    private func cancelTap(because reason: String) {
-        if detector.isHolding {
-            log.info("no tap: \(reason, privacy: .public) while command was held")
-        }
+    /// 単独タップの候補を取り消す。
+    private func cancelTap(because reason: String, at now: TimeInterval) {
+        logNoTap(because: reason, at: now)
         detector.cancel()
+    }
+
+    /// 単独タップになり得る⌘を押している最中だった場合に、タップにならなくなった理由を診断ログに残す。
+    /// 診断ログに書くのは入力の種類と、⌘を押してからの時間だけで、どのキーかは書かない。
+    private func logNoTap(because reason: String, at now: TimeInterval) {
+        if let downAt = detector.holdingSince {
+            log.info(
+                "no tap: \(reason, privacy: .public) while command was held (\(Self.milliseconds(now - downAt))ms after command down)"
+            )
+        }
+    }
+
+    private nonisolated static func milliseconds(_ interval: TimeInterval) -> Int {
+        Int(interval * 1000)
     }
 }
 

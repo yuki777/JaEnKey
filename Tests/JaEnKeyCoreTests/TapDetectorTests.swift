@@ -22,25 +22,25 @@ struct TapDetectorTests {
     @Test func leftTapSwitches() {
         var detector = TapDetector()
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0) == nil)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.1) == .left)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.1) == .tap(.left))
     }
 
     @Test func rightTapSwitches() {
         var detector = TapDetector()
         #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: rightCommandDown, at: 10.0) == nil)
-        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.1) == .right)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.1) == .tap(.right))
     }
 
     @Test func holdJustUnderOneSecondSwitches() {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.99) == .left)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.99) == .tap(.left))
     }
 
     @Test func capsLockOnDoesNotBlockTap() {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: rightCommandKey, flags: rightCommandDown | capsLockFlag, at: 10.0)
-        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: capsLockFlag, at: 10.1) == .right)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: capsLockFlag, at: 10.1) == .tap(.right))
     }
 
     @Test func cleanTapAfterCancelledOneSwitches() {
@@ -51,7 +51,7 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.2)
         // 2 回目: 何も挟まないタップ
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 11.0)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.1) == .left)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.1) == .tap(.left))
     }
 
     @Test func keyPressDuringHoldCancels() {
@@ -59,6 +59,79 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.cancel() // ⌘C の C、クリック、スクロールなど
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.2) == nil)
+    }
+
+    // ⌘を押している間にキーが押された場合。⌘とキーのどちらが先に離されたかを見分ける。
+    // 時刻は、引き算の結果が 2 進数で正確に表せる値にしている。
+
+    private let someKey: UInt16 = 40
+    private let anotherKey: UInt16 = 0
+
+    @Test func commandReleasedBeforeTheKeyIsRollover() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: rightCommandDown, at: 10.0)
+        detector.keyDown(keyCode: someKey, at: 10.25)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.5)
+            == .rollover(.right, held: 0.5, overlap: 0.25))
+    }
+
+    @Test func keyReleasedBeforeCommandIsAnOrdinaryShortcut() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        detector.keyDown(keyCode: someKey, at: 10.25)
+        detector.keyUp(keyCode: someKey)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.5) == nil)
+    }
+
+    @Test func secondKeyDownDuringHoldIsNotRollover() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        detector.keyDown(keyCode: someKey, at: 10.25)
+        detector.keyDown(keyCode: someKey, at: 10.5) // 押し続けによる繰り返し。別のキーでも同じ
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.75) == nil)
+    }
+
+    @Test func holdingSinceEndsAtTheFirstKeyDown() {
+        var detector = TapDetector()
+        #expect(detector.holdingSince == nil)
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        #expect(detector.holdingSince == 10.0)
+        detector.keyDown(keyCode: someKey, at: 10.25)
+        #expect(detector.holdingSince == nil)
+    }
+
+    @Test func releaseOfKeyPressedBeforeCommandDoesNotBlockTap() {
+        var detector = TapDetector()
+        // 前の文字のキーを離しきる前に⌘をタップした場合
+        detector.keyDown(keyCode: anotherKey, at: 9.75)
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        detector.keyUp(keyCode: anotherKey)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.25) == .tap(.left))
+    }
+
+    @Test func releaseOfKeyPressedBeforeCommandDoesNotEndRollover() {
+        var detector = TapDetector()
+        detector.keyDown(keyCode: anotherKey, at: 9.75)
+        _ = detector.flagsChanged(keyCode: rightCommandKey, flags: rightCommandDown, at: 10.0)
+        detector.keyDown(keyCode: someKey, at: 10.25)
+        detector.keyUp(keyCode: anotherKey)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.5)
+            == .rollover(.right, held: 0.5, overlap: 0.25))
+    }
+
+    @Test func clickAfterKeyDownDuringHoldIsNotRollover() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        detector.keyDown(keyCode: someKey, at: 10.25)
+        detector.cancel()
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.5) == nil)
+    }
+
+    @Test func rolloverHeldForOneSecondIsIgnored() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        detector.keyDown(keyCode: someKey, at: 10.75)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.0) == nil)
     }
 
     @Test func otherModifierDuringHoldCancels() {
@@ -85,7 +158,7 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.000)
         _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothCommandsDown, at: 10.085)
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: rightCommandDown, at: 10.108) == nil)
-        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.223) == .right)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.223) == .tap(.right))
     }
 
     @Test func laterPressedLeftSwitchesWhenRightIsReleasedFirst() {
@@ -93,7 +166,7 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: rightCommandKey, flags: rightCommandDown, at: 10.000)
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: bothCommandsDown, at: 10.103)
         #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: leftCommandDown, at: 10.141) == nil)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.257) == .left)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.257) == .tap(.left))
     }
 
     @Test func commandTappedWhileTheOtherIsHeldSwitchesOnce() {
@@ -101,7 +174,7 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothCommandsDown, at: 10.1)
         // 後から押した右を先に離す。左はまだ押されている
-        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: leftCommandDown, at: 10.2) == .right)
+        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: leftCommandDown, at: 10.2) == .tap(.right))
         // 先に押していた左は、途中で右が押されたので単独タップではない
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.3) == nil)
     }

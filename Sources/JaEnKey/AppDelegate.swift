@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isReady = false
     private var tapStartFailed = false
 
-    private let eventTap = EventTap { side in
+    private let eventTap = EventTap(rolloverPolicy: RolloverPolicy()) { side in
         switch side {
         case .left:
             log.notice("left command tap -> eisu")
@@ -47,7 +47,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         self.statusItem = statusItem
 
-        log.notice("launched: listen=\(self.canListen) post=\(self.canPost)")
+        // どの版の、どの設定で動いていたときのログかを、あとから見分けられるようにする
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        log.notice(
+            "launched: version=\(version, privacy: .public) build=\(build, privacy: .public) rollover=\(self.eventTap.rolloverPolicy.rawValue, privacy: .public) listen=\(self.canListen) post=\(self.canPost)"
+        )
         // 未許可なら、システムの許可ダイアログを出す（アプリごとに初回だけ表示される）
         if !canListen { CGRequestListenEventAccess() }
         if !canPost { CGRequestPostEventAccess() }

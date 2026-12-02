@@ -54,6 +54,37 @@ Actions の画面で Release を手動実行（Run workflow）すると、同じ
   rm sparkle-private-key
   ```
 
+## 診断ログ
+
+JaEnKey は、macOS の統合ログに診断用の記録を残します。どのキーを押したかは記録しません。
+
+```sh
+log show --last 1d --info --predicate 'subsystem == "com.yuki777.JaEnKey"'
+```
+
+| 行 | 意味 |
+| --- | --- |
+| `launched: version=1.1.1 build=5 rollover=ignore listen=true post=true` | 起動した。どの版の、どの設定で動いていたときのログかは、この行で見分ける |
+| `right command tap -> kana` | 単独タップと判定して、かなキーを送った（左は `left command tap -> eisu`） |
+| `rollover: command released 24ms after a keyDown and before its keyUp (keyCode=54, held 110ms, rollover=ignore)` | ⌘を押している間にキーが 1 つ押され、そのキーより先に⌘が離された。`keyCode` は⌘の左右（55 が左、54 が右）、`held` は⌘を押していた時間 |
+| `no tap: keyDown while command was held (85ms after command down)` | ⌘を押している間に他の入力があり、単独タップではなくなった |
+| `command released without a tap (keyCode=54)` | 単独タップにも `rollover` にもならずに、⌘が離された |
+
+`launched`、タップ、`rollover` の行はディスクに残るので、数日後でも `--last 7d` のようにして読めます。`no tap` などの info レベルの行はメモリにしか残らず、しばらくすると消えます。
+
+### ⌘を離しきる前に次のキーを打った場合の扱い（試験中）
+
+右⌘をタップしてすぐ文字を打つと、⌘を離す前に次のキーの押下が届き、切り替わらないことがあります（[#6](https://github.com/yuki777/JaEnKey/issues/6)）。このとき `rollover` の行が残ります。ショートカットで⌘をキーより先に離したときにも、同じ行が残ります。
+
+既定では、これまでどおり何もしません（`rollover=ignore`）。次の設定をして JaEnKey を起動し直すと、`rollover` のときにも単独タップと同じように切り替えます（`rollover=switch`、#6 の対応案 2）。
+
+```sh
+defaults write com.yuki777.JaEnKey Rollover -string switch   # 切り替える
+defaults delete com.yuki777.JaEnKey Rollover                  # 既定に戻す
+```
+
+`switch` にしても、押したキーが「⌘+キー」として前面のアプリに届くのは変わりません。ショートカットで⌘を先に離したときにも切り替わります。どのくらい起きるかは、`rollover` の行の数と時間から見積もれます。
+
 ## コードの構成
 
 判定ロジック（`TapDetector`）、イベントの読み取り（`EventTap`）、キー送出（`KeySender`）は `Sources/JaEnKeyCore` にあり、単体テストがあります。メニューと権限の処理は `Sources/JaEnKey` にあります。
