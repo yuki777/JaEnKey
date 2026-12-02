@@ -1,0 +1,28 @@
+name: Test
+
+# PR ごとに、macOS で単体テストを実行し、アプリ本体もビルドできることを確かめる。
+# Secrets は使わない。署名・公証をするリリースのビルドは、release.yml が行う。
+on:
+  pull_request:
+
+# 権限は、ジョブごとに必要なものだけを与える。
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: 単体テストを実行する
+        run: make test
+      - name: アプリ本体をビルドする
+        run: swift build

@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isReady = false
     private var tapStartFailed = false
 
-    private let eventTap = EventTap { side in
+    private let eventTap = EventTap(rolloverPolicy: RolloverPolicy()) { side in
         switch side {
         case .left:
             log.notice("left command tap -> eisu")
@@ -47,7 +47,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         self.statusItem = statusItem
 
-        log.notice("launched: listen=\(self.canListen) post=\(self.canPost)")
+        // どの版の、どの設定で動いていたときのログかを、あとから見分けられるようにする
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        log.notice(
+            "launched: version=\(version, privacy: .public) build=\(build, privacy: .public) rollover=\(self.eventTap.rolloverPolicy.rawValue, privacy: .public) listen=\(self.canListen) post=\(self.canPost)"
+        )
         // 未許可なら、システムの許可ダイアログを出す（アプリごとに初回だけ表示される）
         if !canListen { CGRequestListenEventAccess() }
         if !canPost { CGRequestPostEventAccess() }
@@ -144,6 +149,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launchAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(launchAtLogin)
 
+        // 試験中の設定（https://github.com/yuki777/JaEnKey/issues/6）
+        let rollover = makeItem("⌘ を離しきる前に次のキーを打っても切り替える（試験中）", #selector(toggleRolloverPolicy))
+        rollover.state = eventTap.rolloverPolicy == .switchInput ? .on : .off
+        rollover.toolTip = "⌘ をタップしてすぐ文字を打ち、⌘ を離す前に次のキーを押してしまった場合にも切り替えます。"
+            + "ショートカットで ⌘ をキーより先に離したときにも切り替わります。"
+        menu.addItem(rollover)
+
         // メニューが開いている時点では必ず表示中なので、常にチェック付き。選ぶと隠す。
         let showInMenuBar = makeItem("メニューバーに表示", #selector(hideFromMenuBar))
         showInMenuBar.state = .on
@@ -192,6 +204,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             log.notice("menu bar icon hidden")
             statusItem?.isVisible = false
         }
+    }
+
+    /// 選んだらすぐ反映する。どの設定で動いていたときのログかを見分けられるよう、切り替えたことを記録する。
+    @objc private func toggleRolloverPolicy() {
+        let policy: RolloverPolicy = eventTap.rolloverPolicy == .switchInput ? .ignore : .switchInput
+        policy.save()
+        eventTap.rolloverPolicy = policy
+        log.notice("rollover setting changed: rollover=\(policy.rawValue, privacy: .public)")
     }
 
     @objc private func toggleLaunchAtLogin() {

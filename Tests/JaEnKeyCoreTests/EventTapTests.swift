@@ -20,6 +20,10 @@ struct EventTapTests {
         CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true)!
     }
 
+    private func keyUpEvent(keyCode: CGKeyCode) -> CGEvent {
+        CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false)!
+    }
+
     @Test func leftCommandTapIsReported() {
         var taps: [TapDetector.Side] = []
         let tap = EventTap { taps.append($0) }
@@ -39,6 +43,86 @@ struct EventTapTests {
         tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
 
         #expect(taps.isEmpty)
+    }
+
+    @Test func ordinaryShortcutDoesNotSwitch() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap(rolloverPolicy: .switchInput) { taps.append($0) }
+
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .keyUp, event: keyUpEvent(keyCode: 8)) // C を先に離す
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+
+        #expect(taps.isEmpty)
+    }
+
+    // ⌘を離しきる前に次のキーを押し、そのキーより先に⌘を離した場合（issue #6）
+
+    @Test func commandReleasedBeforeTheKeyDoesNotSwitchByDefault() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap { taps.append($0) }
+
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+        tap.handle(type: .keyUp, event: keyUpEvent(keyCode: 8))
+
+        #expect(taps.isEmpty)
+    }
+
+    @Test func commandReleasedBeforeTheKeySwitchesWhenPolicyIsSwitch() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap(rolloverPolicy: .switchInput) { taps.append($0) }
+
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+        tap.handle(type: .keyUp, event: keyUpEvent(keyCode: 8))
+
+        #expect(taps == [.left])
+    }
+
+    @Test func repeatOfKeyHeldSinceBeforeCommandIsNotRollover() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap(rolloverPolicy: .switchInput) { taps.append($0) }
+
+        // ⌘より前から押し続けているキーの繰り返しが、⌘を押している間に 1 つだけ届く場合
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        let keyRepeat = keyDownEvent(keyCode: 8)
+        keyRepeat.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        tap.handle(type: .keyDown, event: keyRepeat)
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+        tap.handle(type: .keyUp, event: keyUpEvent(keyCode: 8))
+
+        #expect(taps.isEmpty)
+    }
+
+    @Test func changedPolicyAppliesToTheNextRelease() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap { taps.append($0) }
+
+        // メニューで切り替えた場合。起動し直さなくても反映される
+        tap.rolloverPolicy = .switchInput
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+
+        #expect(taps == [.left])
+    }
+
+    @Test func releaseOfKeyPressedBeforeCommandDoesNotSuppressTap() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap { taps.append($0) }
+
+        // 前の文字のキーを離しきる前に⌘をタップした場合。キーを離すイベントは「他の入力」に数えない
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        tap.handle(type: .keyUp, event: keyUpEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+
+        #expect(taps == [.left])
     }
 
     private func scrollEvent(momentumPhase: Int64) -> CGEvent {
