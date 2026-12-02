@@ -36,6 +36,20 @@ public struct TapDetector {
         ///   - held: ⌘を押していた時間（秒）。
         ///   - overlap: キーが押されてから⌘が離されるまでの時間（秒）。
         case rollover(Side, held: TimeInterval, overlap: TimeInterval)
+        /// 単独タップにも `rollover` にもならなかった。`held` は⌘を押していた時間（秒）。
+        case miss(Side, held: TimeInterval, reason: MissReason)
+    }
+
+    /// 単独タップにならなかった理由。診断ログにそのまま書く。
+    public enum MissReason: String, Sendable {
+        /// ⌘を押している間にキーが押された（ふつうの「⌘+キー」）。
+        case key
+        /// クリック・スクロール・特殊キーなど、キー以外の入力があった。
+        case otherInput = "other input"
+        /// Shift / Control / Option / Fn と一緒に押されていた。
+        case otherModifier = "other modifier"
+        /// 他の入力は何もなかったが、`maxHold` 以上押し続けていた。
+        case heldTooLong = "held too long"
     }
 
     /// これ以上押し続けてから離した場合はタップとみなさない（秒）。
@@ -49,6 +63,16 @@ public struct TapDetector {
         var downAt: TimeInterval
         /// ⌘を押している間に押されて、まだ離されていないキー。あれば、もうタップにはならない。
         var key: (code: UInt16, downAt: TimeInterval)?
+        /// タップにも `rollover` にもならないと決まっていれば、その理由。
+        /// 決まったあとも離されるまで覚えておくのは、離されたときに理由を報告するため。
+        var ruledOut: MissReason?
+
+        /// 理由を記録する。すでに決まっていれば、最初の理由を残す。
+        mutating func ruleOut(_ reason: MissReason) {
+            if ruledOut == nil {
+                ruledOut = reason
+            }
+        }
     }
 
     /// 押されたままの⌘。離されるまでに他の入力がなければタップになる。
@@ -58,16 +82,17 @@ public struct TapDetector {
 
     /// まだ単独タップになり得る⌘が押されていれば、それが押された時刻。
     public var holdingSince: TimeInterval? {
-        guard let pending, pending.key == nil else { return nil }
+        guard let pending, pending.key == nil, pending.ruledOut == nil else { return nil }
         return pending.downAt
     }
 
-    /// 修飾キーが変化したときに呼ぶ。⌘が離されて、単独タップか `rollover` になったら、それを返す。
+    /// 修飾キーが変化したときに呼ぶ。候補の⌘が離されたら、その判定を返す。
+    /// 押下のときと、候補でない側の⌘が離されたときは nil。
     /// - Parameter flags: `CGEventFlags` の生の値。
     public mutating func flagsChanged(keyCode: UInt16, flags: UInt64, at time: TimeInterval) -> Outcome? {
         guard let side = Side(keyCode: keyCode) else {
             // ⌘以外の修飾キーが動いた
-            pending = nil
+            pending?.ruleOut(.otherModifier)
             return nil
         }
 
@@ -75,7 +100,7 @@ public struct TapDetector {
             // 押下。急いで左右を続けて押すと、先の⌘を離しきる前に次の⌘を押すことがある。
             // そのときは後から押した側を候補にする（先に押していた側は、もう単独タップではない）。
             let isAlone = flags & Self.otherModifierFlags == 0
-            pending = isAlone ? Hold(side: side, downAt: time) : nil
+            pending = Hold(side: side, downAt: time, ruledOut: isAlone ? nil : .otherModifier)
             return nil
         }
 
@@ -83,7 +108,16 @@ public struct TapDetector {
         guard let candidate = pending, candidate.side == side else { return nil }
         pending = nil
         let held = time - candidate.downAt
-        guard flags & Self.otherModifierFlags == 0, held < Self.maxHold else { return nil }
+        if let reason = candidate.ruledOut {
+            return .miss(side, held: held, reason: reason)
+        }
+        guard flags & Self.otherModifierFlags == 0 else {
+            return .miss(side, held: held, reason: .otherModifier)
+        }
+        guard held < Self.maxHold else {
+            // キーが押されていれば、それが理由（押し続けて使う「⌘+キー」）
+            return .miss(side, held: held, reason: candidate.key == nil ? .heldTooLong : .key)
+        }
         if let key = candidate.key {
             return .rollover(side, held: held, overlap: time - key.downAt)
         }
@@ -93,25 +127,26 @@ public struct TapDetector {
     /// キーが押されたときに呼ぶ。⌘を押している間なら、単独タップではなくなる。
     public mutating func keyDown(keyCode: UInt16, at time: TimeInterval) {
         // 覚えるのは、⌘を押してから最初のキーだけ。2 つ目のキーが来たら、⌘を押したまま操作しているので、
-        // 候補ごと捨てる。押し続けによる繰り返しは、呼び出す側で除く（新しいキー押下ではないため）。
-        guard pending != nil, pending?.key == nil else {
-            pending = nil
-            return
+        // `rollover` にもしない。押し続けによる繰り返しは、呼び出す側で除く（新しいキー押下ではないため）。
+        guard let candidate = pending, candidate.ruledOut == nil else { return }
+        if candidate.key == nil {
+            pending?.key = (keyCode, time)
+        } else {
+            pending?.ruleOut(.key)
         }
-        pending?.key = (keyCode, time)
     }
 
     /// キーが離されたときに呼ぶ。
     public mutating func keyUp(keyCode: UInt16) {
-        // ⌘を押している間に押されたキーが、⌘より先に離された。ふつうの「⌘+キー」なので、候補を捨てる。
+        // ⌘を押している間に押されたキーが、⌘より先に離された。ふつうの「⌘+キー」なので、`rollover` にしない。
         // ⌘より前から押されていたキーが離されただけなら、何もしない。
         if pending?.key?.code == keyCode {
-            pending = nil
+            pending?.ruleOut(.key)
         }
     }
 
     /// クリック・スクロールなど、タップを無効にする入力があったときに呼ぶ。
     public mutating func cancel() {
-        pending = nil
+        pending?.ruleOut(.otherInput)
     }
 }

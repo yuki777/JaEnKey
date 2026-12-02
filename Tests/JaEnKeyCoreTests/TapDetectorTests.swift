@@ -18,6 +18,14 @@ private let rightCommandDown = commandFlag | rightCommandBit
 private let bothCommandsDown = commandFlag | leftCommandBit | rightCommandBit
 private let noModifiers: UInt64 = 0
 
+/// タップにならなかった理由。`miss` でなければ nil。
+private func missReason(_ outcome: TapDetector.Outcome?) -> TapDetector.MissReason? {
+    if case .miss(_, _, let reason) = outcome {
+        return reason
+    }
+    return nil
+}
+
 struct TapDetectorTests {
     @Test func leftTapSwitches() {
         var detector = TapDetector()
@@ -58,7 +66,7 @@ struct TapDetectorTests {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.cancel() // ⌘C の C、クリック、スクロールなど
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.2) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.2)) == .otherInput)
     }
 
     // ⌘を押している間にキーが押された場合。⌘とキーのどちらが先に離されたかを見分ける。
@@ -80,7 +88,7 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.keyDown(keyCode: someKey, at: 10.25)
         detector.keyUp(keyCode: someKey)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.5) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.5)) == .key)
     }
 
     @Test func secondKeyDownDuringHoldIsNotRollover() {
@@ -88,7 +96,7 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.keyDown(keyCode: someKey, at: 10.25)
         detector.keyDown(keyCode: anotherKey, at: 10.5)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.75) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.75)) == .key)
     }
 
     @Test func holdingSinceEndsAtTheFirstKeyDown() {
@@ -124,14 +132,14 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.keyDown(keyCode: someKey, at: 10.25)
         detector.cancel()
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.5) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.5)) == .otherInput)
     }
 
     @Test func rolloverHeldForOneSecondIsIgnored() {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.keyDown(keyCode: someKey, at: 10.75)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.0) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.0)) == .key)
     }
 
     @Test func otherModifierDuringHoldCancels() {
@@ -139,14 +147,14 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         _ = detector.flagsChanged(keyCode: leftShiftKey, flags: leftCommandDown | shiftFlag, at: 10.1)
         _ = detector.flagsChanged(keyCode: leftShiftKey, flags: leftCommandDown, at: 10.2)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.3) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.3)) == .otherModifier)
     }
 
     @Test func commandPressedWhileShiftHeldIsIgnored() {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftShiftKey, flags: shiftFlag, at: 10.0)
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: shiftFlag | leftCommandDown, at: 10.1)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: shiftFlag, at: 10.2) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: leftCommandKey, flags: shiftFlag, at: 10.2)) == .otherModifier)
         #expect(detector.flagsChanged(keyCode: leftShiftKey, flags: noModifiers, at: 10.3) == nil)
     }
 
@@ -185,13 +193,32 @@ struct TapDetectorTests {
         _ = detector.flagsChanged(keyCode: rightCommandKey, flags: bothCommandsDown, at: 10.1)
         detector.cancel()
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: rightCommandDown, at: 10.2) == nil)
-        #expect(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.3) == nil)
+        #expect(missReason(detector.flagsChanged(keyCode: rightCommandKey, flags: noModifiers, at: 10.3)) == .otherInput)
     }
 
     @Test func holdOfExactlyOneSecondDoesNotSwitch() {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
-        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.0) == nil)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.0) 
+            == .miss(.left, held: 1.0, reason: .heldTooLong))
+    }
+
+    @Test func firstReasonIsKeptWhenSeveralThingsRuleOutTheTap() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        _ = detector.flagsChanged(keyCode: leftShiftKey, flags: leftCommandDown | shiftFlag, at: 10.25)
+        detector.keyDown(keyCode: 40, at: 10.5) // ⌘⇧+キー
+        detector.cancel()
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: shiftFlag, at: 10.75)
+            == .miss(.left, held: 0.75, reason: .otherModifier))
+    }
+
+    @Test func tapAfterMissSwitches() {
+        var detector = TapDetector()
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 11.5) // 押し続けたので無効
+        _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 12.0)
+        #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 12.25) == .tap(.left))
     }
 
     @Test func releaseWithoutPressIsIgnored() {
