@@ -99,6 +99,19 @@ struct EventTapTests {
         #expect(taps.isEmpty)
     }
 
+    @Test func changedPolicyAppliesToTheNextRelease() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap { taps.append($0) }
+
+        // メニューで切り替えた場合。起動し直さなくても反映される
+        tap.rolloverPolicy = .switchInput
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+
+        #expect(taps == [.left])
+    }
+
     @Test func releaseOfKeyPressedBeforeCommandDoesNotSuppressTap() {
         var taps: [TapDetector.Side] = []
         let tap = EventTap { taps.append($0) }
