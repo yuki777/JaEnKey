@@ -69,9 +69,19 @@ log show --last 1d --info --predicate 'subsystem == "com.yuki777.JaEnKey"'
 | `right command tap -> kana` | 単独タップと判定して、かなキーを送った（左は `left command tap -> eisu`） |
 | `rollover: command released 24ms after a keyDown and before its keyUp (keyCode=54, held 110ms, rollover=ignore)` | ⌘を押している間にキーが 1 つ押され、そのキーより先に⌘が離された。`keyCode` は⌘の左右（55 が左、54 が右）、`held` は⌘を押していた時間 |
 | `no tap: keyDown while command was held (85ms after command down)` | ⌘を押している間に他の入力があり、単独タップではなくなった |
-| `command released without a tap (keyCode=54)` | 単独タップにも `rollover` にもならずに、⌘が離された |
+| `command released without a tap (keyCode=54, held 1234ms, reason=held too long)` | 単独タップにも `rollover` にもならずに、⌘が離された。`reason` は下の表のとおり |
 
-`launched`、タップ、`rollover` の行はディスクに残るので、数日後でも `--last 7d` のようにして読めます。`no tap` などの info レベルの行はメモリにしか残らず、しばらくすると消えます。
+タップにならなかった理由（`reason`）は、次のどれかです。
+
+| `reason` | 意味 |
+| --- | --- |
+| `key` | ⌘を押している間にキーが押された（ふつうの「⌘+キー」） |
+| `other input` | クリック、スクロール、音量などの特殊キーがあった |
+| `other modifier` | Shift / Control / Option / Fn と一緒に押されていた |
+| `held too long` | 他の入力は何もなかったが、1 秒以上押し続けていた |
+| `not the candidate` | 反対側の⌘があとから押された、など。判定の対象は、あとから押した側 |
+
+`launched`、タップ、`rollover` の行と、`reason=held too long` の行はディスクに残るので、数日後でも `--last 7d` のようにして読めます。`no tap` などの info レベルの行はメモリにしか残らず、しばらくすると消えます。
 
 ### ⌘を離しきる前に次のキーを打った場合の扱い（試験中）
 

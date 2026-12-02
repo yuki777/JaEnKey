@@ -88,9 +88,17 @@ public final class EventTap {
                 case .ignore: failedReleaseAt = now
                 case .switchInput: onTap(side)
                 }
+            case .miss(_, let held, let reason):
+                // 他の入力が何もないのにタップにならなかった場合だけは、あとで数えられるよう notice で残す
+                log.log(
+                    level: reason == .heldTooLong ? .default : .info,
+                    "command released without a tap (keyCode=\(keyCode), held \(Self.milliseconds(held))ms, reason=\(reason.rawValue, privacy: .public))"
+                )
+                failedReleaseAt = now
             case nil:
+                // 押下か、候補でない側の⌘の解放（あとから反対側の⌘が押された、押下を見ていない、など）
                 if let side = TapDetector.Side(keyCode: keyCode), flags & side.deviceBit == 0 {
-                    log.info("command released without a tap (keyCode=\(keyCode))")
+                    log.info("command released without a tap (keyCode=\(keyCode), reason=not the candidate)")
                     failedReleaseAt = now
                 }
             }
