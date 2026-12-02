@@ -18,7 +18,7 @@ make clean    # ビルド生成物を削除
 
 1. main に変更が入ると、GitHub Actions（`.github/workflows/release.yml`）の tagpr が「Release for v1.2.0」のような PR を作ります。すでにあれば、最新の main に合わせて作り直します。この PR は、`Support/Info.plist` の `CFBundleShortVersionString` と `CFBundleVersion` を上げるだけのものです。
 2. リリースしたくなったら、その PR をマージします。すぐにマージする必要はなく、開いたままにしておけば、main が進むたびに更新されます。
-3. マージすると、tagpr がタグ（`v1.2.0`）を付け、続けて同じワークフローが `make release` を実行して、zip と `appcast.xml` を添付したリリースを公開します。説明文は自動で作られるので、必要なら GitHub の画面で書き換えます。
+3. マージすると、tagpr がタグ（`v1.2.0`）を付け、続けて同じワークフローが単体テストと `make release` を実行して、zip と `appcast.xml` を添付したリリースを公開します。説明文は自動で作られるので、必要なら GitHub の画面で書き換えます。
 
 次のバージョンは、既定では末尾の番号が 1 つ上がります（1.1.0 → 1.1.1）。変えたいときは、次のどちらかにします。
 
