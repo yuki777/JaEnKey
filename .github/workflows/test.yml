@@ -4,6 +4,11 @@ name: Test
 # Secrets は使わない。署名・公証をするリリースのビルドは、release.yml が行う。
 on:
   pull_request:
+    # 版とビルド番号だけを変える PR（tagpr が作るリリース用の PR）では動かさない。
+    # bot が作った PR のワークフローは、人が承認するまで始まらず、承認しないままマージすると
+    # 失敗として残る。リリースする中身のテストは、release.yml の release ジョブが行う。
+    paths-ignore:
+      - Support/Info.plist
 
 # 権限は、ジョブごとに必要なものだけを与える。
 permissions: {}
