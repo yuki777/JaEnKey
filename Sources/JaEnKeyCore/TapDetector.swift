@@ -92,8 +92,8 @@ public struct TapDetector {
 
     /// キーが押されたときに呼ぶ。⌘を押している間なら、単独タップではなくなる。
     public mutating func keyDown(keyCode: UInt16, at time: TimeInterval) {
-        // 覚えるのは、⌘を押してから最初のキーだけ。2 つ目のキーや、押し続けによる繰り返しが来たら、
-        // ⌘を押したまま操作しているので、候補ごと捨てる。
+        // 覚えるのは、⌘を押してから最初のキーだけ。2 つ目のキーが来たら、⌘を押したまま操作しているので、
+        // 候補ごと捨てる。押し続けによる繰り返しは、呼び出す側で除く（新しいキー押下ではないため）。
         guard pending != nil, pending?.key == nil else {
             pending = nil
             return

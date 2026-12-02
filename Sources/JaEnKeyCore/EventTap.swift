@@ -120,6 +120,12 @@ public final class EventTap {
                 }
                 self.failedReleaseAt = nil
             }
+            // 押し続けによる繰り返しは、新しいキー押下ではない。⌘より前から押されているキーの繰り返しを、
+            // ⌘を押している間に押されたキーと取り違えないよう、候補を捨てる。
+            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+                cancelTap(because: "key repeat", at: now)
+                return
+            }
             logNoTap(because: "keyDown", at: now)
             detector.keyDown(keyCode: keyCode, at: now)
 

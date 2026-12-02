@@ -83,6 +83,22 @@ struct EventTapTests {
         #expect(taps == [.left])
     }
 
+    @Test func repeatOfKeyHeldSinceBeforeCommandIsNotRollover() {
+        var taps: [TapDetector.Side] = []
+        let tap = EventTap(rolloverPolicy: .switchInput) { taps.append($0) }
+
+        // ⌘より前から押し続けているキーの繰り返しが、⌘を押している間に 1 つだけ届く場合
+        tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
+        let keyRepeat = keyDownEvent(keyCode: 8)
+        keyRepeat.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        tap.handle(type: .keyDown, event: keyRepeat)
+        tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: 0))
+        tap.handle(type: .keyUp, event: keyUpEvent(keyCode: 8))
+
+        #expect(taps.isEmpty)
+    }
+
     @Test func releaseOfKeyPressedBeforeCommandDoesNotSuppressTap() {
         var taps: [TapDetector.Side] = []
         let tap = EventTap { taps.append($0) }

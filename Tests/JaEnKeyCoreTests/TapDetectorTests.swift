@@ -87,7 +87,7 @@ struct TapDetectorTests {
         var detector = TapDetector()
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.keyDown(keyCode: someKey, at: 10.25)
-        detector.keyDown(keyCode: someKey, at: 10.5) // 押し続けによる繰り返し。別のキーでも同じ
+        detector.keyDown(keyCode: anotherKey, at: 10.5)
         #expect(detector.flagsChanged(keyCode: leftCommandKey, flags: noModifiers, at: 10.75) == nil)
     }
 
