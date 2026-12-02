@@ -149,8 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launchAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(launchAtLogin)
 
-        // 試験中の設定（https://github.com/yuki777/JaEnKey/issues/6）
-        let rollover = makeItem("⌘ を離しきる前に次のキーを打っても切り替える（試験中）", #selector(toggleRolloverPolicy))
+        // 敏感モード。試験中の設定（https://github.com/yuki777/JaEnKey/issues/6）
+        let rollover = makeItem("敏感モード: ⌘ を押して離す前に次のキーを打っても切り替える（試験中）", #selector(toggleRolloverPolicy))
         rollover.state = eventTap.rolloverPolicy == .switchInput ? .on : .off
         rollover.toolTip = "⌘ をタップしてすぐ文字を打ち、⌘ を離す前に次のキーを押してしまった場合にも切り替えます。"
             + "ショートカットで ⌘ をキーより先に離したときにも切り替わります。"

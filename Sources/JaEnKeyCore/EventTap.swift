@@ -8,7 +8,7 @@ public let log = Logger(subsystem: "com.yuki777.JaEnKey", category: "main")
 /// イベントは見るだけで、止めたり書き換えたりしない。
 @MainActor
 public final class EventTap {
-    /// ⌘を離しきる前に次のキーが押されたときの扱い。変えると、次の⌘の解放から反映される。
+    /// ⌘を押して離す前に次のキーが押されたときの扱い（メニューの「敏感モード」）。変えると、次の⌘の解放から反映される。
     public var rolloverPolicy: RolloverPolicy
     private let onTap: (TapDetector.Side) -> Void
     private var detector = TapDetector()

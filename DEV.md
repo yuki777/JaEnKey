@@ -65,7 +65,7 @@ log show --last 1d --info --predicate 'subsystem == "com.yuki777.JaEnKey"'
 | 行 | 意味 |
 | --- | --- |
 | `launched: version=1.1.1 build=5 rollover=ignore listen=true post=true` | 起動した。どの版の、どの設定で動いていたときのログかは、この行で見分ける |
-| `rollover setting changed: rollover=switch` | メニューで、下の「試験中」の設定を切り替えた |
+| `rollover setting changed: rollover=switch` | メニューで、下の「敏感モード」を切り替えた |
 | `right command tap -> kana` | 単独タップと判定して、かなキーを送った（左は `left command tap -> eisu`） |
 | `rollover: command released 24ms after a keyDown and before its keyUp (keyCode=54, held 110ms, rollover=ignore)` | ⌘を押している間にキーが 1 つ押され、そのキーより先に⌘が離された。`keyCode` は⌘の左右（55 が左、54 が右）、`held` は⌘を押していた時間 |
 | `no tap: keyDown while command was held (85ms after command down)` | ⌘を押している間に他の入力があり、単独タップではなくなった |
@@ -83,13 +83,13 @@ log show --last 1d --info --predicate 'subsystem == "com.yuki777.JaEnKey"'
 
 `launched`、タップ、`rollover` の行と、`reason=held too long` の行はディスクに残るので、数日後でも `--last 7d` のようにして読めます。`no tap` などの info レベルの行はメモリにしか残らず、しばらくすると消えます。
 
-### ⌘を離しきる前に次のキーを打った場合の扱い（試験中）
+### 敏感モード（⌘を押して離す前に次のキーを打った場合の扱い・試験中）
 
 右⌘をタップしてすぐ文字を打つと、⌘を離す前に次のキーの押下が届き、切り替わらないことがあります（[#6](https://github.com/yuki777/JaEnKey/issues/6)）。このとき `rollover` の行が残ります。ショートカットで⌘をキーより先に離したときにも、同じ行が残ります。
 
-既定では、これまでどおり何もしません（`rollover=ignore`）。メニューの「⌘ を離しきる前に次のキーを打っても切り替える（試験中）」をオンにすると、`rollover` のときにも単独タップと同じように切り替えます（`rollover=switch`、#6 の対応案 2）。選ぶとすぐ反映され、`rollover setting changed: rollover=switch` の行が残ります。設定は `Rollover` という名前で保存されます（`defaults read com.yuki777.JaEnKey Rollover`）。
+既定では、これまでどおり何もしません（`rollover=ignore`）。メニューの「敏感モード: ⌘ を押して離す前に次のキーを打っても切り替える（試験中）」をオンにすると、`rollover` のときにも単独タップと同じように切り替えます（`rollover=switch`、#6 の対応案 2）。選ぶとすぐ反映され、`rollover setting changed: rollover=switch` の行が残ります。設定は `Rollover` という名前で保存されます（`defaults read com.yuki777.JaEnKey Rollover`）。
 
-`switch` にしても、押したキーが「⌘+キー」として前面のアプリに届くのは変わりません。ショートカットで⌘を先に離したときにも切り替わります。どのくらい起きるかは、`rollover` の行の数と時間から見積もれます。
+敏感モードをオン（`switch`）にしても、押したキーが「⌘+キー」として前面のアプリに届くのは変わりません。ショートカットで⌘を先に離したときにも切り替わります。どのくらい起きるかは、`rollover` の行の数と時間から見積もれます。
 
 ## コードの構成
 

@@ -57,7 +57,7 @@ struct EventTapTests {
         #expect(taps.isEmpty)
     }
 
-    // ⌘を離しきる前に次のキーを押し、そのキーより先に⌘を離した場合（issue #6）
+    // ⌘を押して離す前に次のキーを押し、そのキーより先に⌘を離した場合（issue #6）
 
     @Test func commandReleasedBeforeTheKeyDoesNotSwitchByDefault() {
         var taps: [TapDetector.Side] = []
@@ -116,7 +116,7 @@ struct EventTapTests {
         var taps: [TapDetector.Side] = []
         let tap = EventTap { taps.append($0) }
 
-        // 前の文字のキーを離しきる前に⌘をタップした場合。キーを離すイベントは「他の入力」に数えない
+        // 前の文字のキーを離す前に⌘をタップした場合。キーを離すイベントは「他の入力」に数えない
         tap.handle(type: .keyDown, event: keyDownEvent(keyCode: 8))
         tap.handle(type: .flagsChanged, event: modifierEvent(keyCode: leftCommandKey, flags: leftCommandDown))
         tap.handle(type: .keyUp, event: keyUpEvent(keyCode: 8))

@@ -31,7 +31,7 @@ public struct TapDetector {
         /// 単独タップ。
         case tap(Side)
         /// ⌘を押している間にキーが 1 つだけ押され、そのキーより先に⌘が離された。
-        /// ⌘を離しきる前に次の文字を打った場合も、ショートカットで⌘を先に離した場合も、こうなる。
+        /// ⌘を押して離す前に次の文字を打った場合も、ショートカットで⌘を先に離した場合も、こうなる。
         /// - Parameters:
         ///   - held: ⌘を押していた時間（秒）。
         ///   - overlap: キーが押されてから⌘が離されるまでの時間（秒）。
@@ -97,7 +97,7 @@ public struct TapDetector {
         }
 
         if flags & side.deviceBit != 0 {
-            // 押下。急いで左右を続けて押すと、先の⌘を離しきる前に次の⌘を押すことがある。
+            // 押下。急いで左右を続けて押すと、先の⌘を離す前に次の⌘を押すことがある。
             // そのときは後から押した側を候補にする（先に押していた側は、もう単独タップではない）。
             let isAlone = flags & Self.otherModifierFlags == 0
             pending = Hold(side: side, downAt: time, ruledOut: isAlone ? nil : .otherModifier)
