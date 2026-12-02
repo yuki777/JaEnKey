@@ -110,7 +110,7 @@ struct TapDetectorTests {
 
     @Test func releaseOfKeyPressedBeforeCommandDoesNotBlockTap() {
         var detector = TapDetector()
-        // 前の文字のキーを離しきる前に⌘をタップした場合
+        // 前の文字のキーを離す前に⌘をタップした場合
         detector.keyDown(keyCode: anotherKey, at: 9.75)
         _ = detector.flagsChanged(keyCode: leftCommandKey, flags: leftCommandDown, at: 10.0)
         detector.keyUp(keyCode: anotherKey)
@@ -158,7 +158,7 @@ struct TapDetectorTests {
         #expect(detector.flagsChanged(keyCode: leftShiftKey, flags: noModifiers, at: 10.3) == nil)
     }
 
-    // 急いで「左→右」と押すと、左を離しきる前に右を押すことがある。
+    // 急いで「左→右」と押すと、左を離す前に右を押すことがある。
     // そのときは後から押した側（最後に意図した側）で切り替える。
 
     @Test func laterPressedRightSwitchesWhenLeftIsReleasedFirst() {

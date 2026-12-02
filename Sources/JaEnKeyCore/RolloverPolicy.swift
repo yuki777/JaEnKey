@@ -1,11 +1,11 @@
 import Foundation
 
-/// ⌘を離しきる前に次のキーが押され、そのキーより先に⌘が離されたとき（`TapDetector.Outcome.rollover`）に、
+/// ⌘を押して離す前に次のキーが押され、そのキーより先に⌘が離されたとき（`TapDetector.Outcome.rollover`）に、
 /// どうするか。https://github.com/yuki777/JaEnKey/issues/6 の対応を、実際に使って比べるための設定。
 public enum RolloverPolicy: String, Sendable {
     /// 何もしない。「⌘+キー」として扱い、切り替えない（これまでどおり）。
     case ignore
-    /// 単独タップと同じように切り替える（issue #6 の対応案 2）。
+    /// 単独タップと同じように切り替える（メニューの「敏感モード」。issue #6 の対応案 2）。
     /// 押されたキーが「⌘+キー」として前面のアプリに届くのは変わらない。
     /// ショートカットで⌘を先に離したときにも切り替わる。
     case switchInput = "switch"
