@@ -8,16 +8,13 @@ public let log = Logger(subsystem: "com.yuki777.JaEnKey", category: "main")
 /// イベントは見るだけで、止めたり書き換えたりしない。
 @MainActor
 public final class EventTap {
-    /// ⌘を押して離す前に次のキーが押されたときの扱い（メニューの「敏感モード」）。変えると、次の⌘の解放から反映される。
-    public var rolloverPolicy: RolloverPolicy
     private let onTap: (TapDetector.Side) -> Void
     private var detector = TapDetector()
     /// 直近に、タップにならなかった⌘の解放があった時刻（診断用）。
     private var failedReleaseAt: TimeInterval?
     private var port: CFMachPort?
 
-    public init(rolloverPolicy: RolloverPolicy = .ignore, onTap: @escaping (TapDetector.Side) -> Void) {
-        self.rolloverPolicy = rolloverPolicy
+    public init(onTap: @escaping (TapDetector.Side) -> Void) {
         self.onTap = onTap
     }
 
@@ -80,14 +77,13 @@ public final class EventTap {
             case .tap(let side):
                 onTap(side)
             case .rollover(let side, let held, let overlap):
-                // 何日か使った結果をあとで数えられるよう、ディスクに残るレベル（notice）で書く
+                // ⌘を押して離す前に次のキーが押された場合も、単独タップと同じように切り替える
+                // （https://github.com/yuki777/JaEnKey/issues/6）。
+                // ふつうのタップと見分けて数えられるよう、ディスクに残るレベル（notice）で書く
                 log.notice(
-                    "rollover: command released \(Self.milliseconds(overlap))ms after a keyDown and before its keyUp (keyCode=\(keyCode), held \(Self.milliseconds(held))ms, rollover=\(self.rolloverPolicy.rawValue, privacy: .public))"
+                    "rollover: command released \(Self.milliseconds(overlap))ms after a keyDown and before its keyUp (keyCode=\(keyCode), held \(Self.milliseconds(held))ms)"
                 )
-                switch rolloverPolicy {
-                case .ignore: failedReleaseAt = now
-                case .switchInput: onTap(side)
-                }
+                onTap(side)
             case .miss(_, let held, let reason):
                 // 他の入力が何もないのにタップにならなかった場合だけは、あとで数えられるよう notice で残す
                 log.log(
